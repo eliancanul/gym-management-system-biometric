@@ -1,0 +1,410 @@
+<!doctype html>
+<!-- PROTOTIPO DESECHABLE. Pregunta: ¿cómo se ven las secciones de administración (Inicio, Miembros, Pagos, Membresías, Visitas)
+     rediseñadas, usando solo lo que el backend actual ya sabe hacer? La recepción táctil (modo acceso) está en prototipo-cobro.html?variant=E.
+     Datos en memoria; nada se guarda. ?sec=inicio|miembros|pagos|membresias|visitas · ?tema=claro para verlo en claro · ?captura=1 sin barra. -->
+<html lang="es" class="dark"><head><meta charset="utf-8"><title>Prototipo · Administración Zona Fitness</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+:root{--bg:#F7F7F6;--card:#fff;--ink:#171717;--ink2:#404040;--muted:#7C7C78;--line:#EBEBE8;--soft:#F3F3F1;--hover:#FAFAF9;
+--brand:#3E5A26;--brand-50:#EEF3E6;--brand-ink:#3E5A26;--ok:#278A4C;--ok-50:#E6F4EA;--warn:#B26A00;--warn-50:#FFF3DC;--bad:#C93A32;--bad-50:#FDECEA;--gray-50:#F0F0EE;--on-ink:#fff;--track:#E2E2DE;color-scheme:light}
+:root.dark{--bg:#0D0E0C;--card:#161815;--ink:#F1F1EC;--ink2:#C8C8C1;--muted:#8A8B84;--line:#262824;--soft:#1F211D;--hover:#1B1D19;
+--brand:#4F7A2A;--brand-50:#1F2C17;--brand-ink:#8DBE5E;--ok:#4FC07C;--ok-50:#14271B;--warn:#E5A84A;--warn-50:#2C2213;--bad:#F2706A;--bad-50:#311A18;--gray-50:#22241F;--on-ink:#121311;--track:#2C2F29;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,system-ui,sans-serif;font-size:13px;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased;height:100vh;overflow:hidden}
+button{font:inherit;cursor:pointer;border:none;background:none;color:inherit} input,select{font:inherit;color:inherit}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-weight:500;white-space:nowrap;transition:transform .12s,background-color .15s}
+.btn:hover{background:var(--hover)} .btn:active{transform:scale(.97)}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:var(--on-ink)} .btn.brand{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.danger{color:var(--bad)} .btn.danger.fill{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn.ghost{border-color:transparent;background:transparent} .btn.ghost:hover{background:var(--soft)}
+.btn.sm{height:28px;padding:0 9px;font-size:12px} .btn.icon{width:32px;padding:0;justify-content:center} .btn.sm.icon{width:28px}
+.muted{color:var(--muted)} .small{font-size:12px} .tiny{font-size:11px} .num{font-variant-numeric:tabular-nums}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;border-radius:6px;padding:2px 8px;white-space:nowrap}
+.pill i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.ok{background:var(--ok-50);color:var(--ok)} .warn{background:var(--warn-50);color:var(--warn)} .bad{background:var(--bad-50);color:var(--bad)} .gray{background:var(--gray-50);color:var(--muted)}
+.av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:11px;flex:none;background:var(--gray-50);color:var(--ink2)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
+.lab{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;flex:none}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:11px;font-weight:500;color:var(--muted);padding:9px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:1}
+td{padding:10px 14px;border-bottom:1px solid var(--line)} tr:last-child td{border-bottom:none}
+tr.row{cursor:pointer} tr.row:hover td{background:var(--hover)} tr.sel td{background:var(--brand-50)}
+tr .acts{opacity:0;transition:opacity .12s} tr:hover .acts,tr.sel .acts{opacity:1}
+.input{height:36px;border:1px solid var(--line);border-radius:8px;padding:0 11px;background:var(--card);width:100%;outline:none}
+.input:focus{border-color:var(--muted);box-shadow:0 0 0 3px var(--soft)} .input.err{border-color:var(--bad)}
+.chip{height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--line);font-weight:500;display:inline-flex;align-items:center;gap:6px;background:var(--card)}
+.chip.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink)} .chip span{opacity:.6}
+.seg{display:inline-flex;background:var(--soft);border-radius:9px;padding:3px;gap:2px}
+.seg button{height:28px;padding:0 12px;border-radius:7px;font-weight:500;color:var(--ink2)} .seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:50;animation:fade .15s ease-out}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:pop .18s cubic-bezier(.23,1,.32,1)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:420px;background:var(--card);border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.25);z-index:40;overflow:auto;animation:slide .22s cubic-bezier(.32,.72,0,1)}
+@keyframes fade{from{opacity:0}} @keyframes pop{from{opacity:0;transform:scale(.96)}} @keyframes slide{from{transform:translateX(100%)}}
+.planopt{border:1px solid var(--line);border-radius:10px;padding:10px 12px;text-align:left;background:var(--card)}
+.planopt.on{border:2px solid var(--brand);background:var(--brand-50);padding:9px 11px}
+.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--on-ink);padding:10px 16px;border-radius:10px;z-index:90;font-weight:500;animation:pop .2s}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:var(--ink2);cursor:pointer;font-weight:500}
+.nav a:hover{background:var(--soft)} .nav a.on{background:var(--soft);color:var(--ink);font-weight:600}
+.nav a .k{margin-left:auto;font-size:11px;color:var(--muted);font-weight:500}
+.bar{height:6px;border-radius:3px;background:var(--track);overflow:hidden} .bar i{display:block;height:100%;border-radius:3px}
+.proto{position:fixed;bottom:14px;z-index:100;display:flex;align-items:center;gap:8px;background:#111;color:#fff;border-radius:999px;padding:6px 8px;box-shadow:0 8px 30px rgba(0,0,0,.35);font-size:12px;border:1px solid #333}
+.proto button{color:#fff;height:28px;min-width:28px;padding:0 8px;border-radius:999px;background:#2a2a2a}
+
+/* ===== Tema genérico: negro/blanco + vidrio (Hermes Desktop + Apple materials) ===== */
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif&display=swap');
+:root{--bg:#EDEDEF;--ink:#0B0B0C;--ink2:rgba(11,11,12,.74);--muted:rgba(11,11,12,.5);--line:rgba(0,0,0,.08);--soft:rgba(0,0,0,.045);--hover:rgba(0,0,0,.035);
+ --card:rgba(255,255,255,.58);--win:rgba(255,255,255,.42);--side:rgba(255,255,255,.34);--th:rgba(250,250,251,.92);--hi:rgba(255,255,255,.9);--float:rgba(255,255,255,.78);--sheet:#F7F7F8;
+ --brand:#0B0B0C;--brand-50:rgba(0,0,0,.06);--brand-ink:#0B0B0C;--on-brand:#fff;--track:rgba(0,0,0,.09);
+ --ok:#1F8A3A;--ok-50:rgba(31,138,58,.12);--warn:#B25000;--warn-50:rgba(255,149,0,.16);--bad:#D0021B;--bad-50:rgba(255,59,48,.12);--gray-50:rgba(0,0,0,.06);
+ --wall:radial-gradient(55% 60% at 12% 18%,#ffffff 0,transparent 60%),radial-gradient(45% 55% at 88% 82%,#c9c9cd 0,transparent 62%),radial-gradient(35% 40% at 70% 20%,#dedee2 0,transparent 70%),#e6e6e9}
+:root.dark{--bg:#050505;--ink:#F5F5F7;--ink2:rgba(245,245,247,.74);--muted:rgba(245,245,247,.48);--line:rgba(255,255,255,.08);--soft:rgba(255,255,255,.06);--hover:rgba(255,255,255,.045);
+ --card:rgba(30,30,33,.5);--win:rgba(16,16,18,.55);--side:rgba(10,10,12,.35);--th:rgba(24,24,27,.94);--hi:rgba(255,255,255,.09);--float:rgba(36,36,40,.72);--sheet:#1B1B1E;
+ --brand:#F5F5F7;--brand-50:rgba(255,255,255,.08);--brand-ink:#F5F5F7;--on-brand:#0B0B0C;--track:rgba(255,255,255,.1);
+ --ok:#30D158;--ok-50:rgba(48,209,88,.14);--warn:#FF9F0A;--warn-50:rgba(255,159,10,.14);--bad:#FF453A;--bad-50:rgba(255,69,58,.15);--gray-50:rgba(255,255,255,.07);
+ --wall:radial-gradient(55% 60% at 12% 18%,#3a3a3e 0,transparent 60%),radial-gradient(45% 55% at 88% 82%,#2a2a2e 0,transparent 62%),radial-gradient(30% 35% at 68% 22%,#1f1f23 0,transparent 70%),#050505}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;background:var(--wall);letter-spacing:-.003em}
+.serif{font-family:"Instrument Serif",ui-serif,Georgia,serif;font-weight:400;letter-spacing:-.01em}
+.glass,.card{background:var(--card);-webkit-backdrop-filter:blur(28px) saturate(170%);backdrop-filter:blur(28px) saturate(170%);border:1px solid var(--line);box-shadow:inset 0 1px 0 var(--hi),0 12px 32px rgba(0,0,0,.14)}
+.card{border-radius:18px}
+.win{background:var(--win);-webkit-backdrop-filter:blur(40px) saturate(160%);backdrop-filter:blur(40px) saturate(160%);border:1px solid var(--line);border-radius:18px;box-shadow:inset 0 1px 0 var(--hi),0 30px 80px rgba(0,0,0,.35)}
+.btn{border-radius:10px;background:var(--soft);border-color:var(--line);transition:transform .1s ease-out,background-color .15s} .btn:hover{background:var(--hover)}
+.btn.brand,.btn.pri{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.btn.ghost{background:transparent}
+.input{background:var(--soft);border-color:var(--line);border-radius:10px} .input:focus{border-color:var(--muted);box-shadow:0 0 0 3px var(--brand-50)}
+.chip{background:var(--soft);border-color:var(--line)} .chip.on{background:var(--ink);color:var(--on-brand);border-color:var(--ink)}
+.seg{background:var(--soft);border:1px solid var(--line);border-radius:11px} .seg button{border-radius:8px} .seg button.on{background:var(--float);box-shadow:inset 0 1px 0 var(--hi),0 1px 3px rgba(0,0,0,.25)}
+th{background:var(--th);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.lab{letter-spacing:.09em} .sq{display:inline-block;width:7px;height:7px;border-radius:2px;background:currentColor;margin-right:7px;vertical-align:1px;opacity:.7}
+.scrim{background:rgba(0,0,0,.28);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.modal,.drawer{background:var(--float);-webkit-backdrop-filter:blur(44px) saturate(180%);backdrop-filter:blur(44px) saturate(180%);border:1px solid var(--line);box-shadow:inset 0 1px 0 var(--hi),0 30px 80px rgba(0,0,0,.45)}
+.modal{border-radius:22px;animation:mat .32s cubic-bezier(.32,.72,0,1)} .drawer{background:var(--sheet);top:10px;right:10px;bottom:10px;border-radius:20px}
+@keyframes mat{from{opacity:0;transform:scale(.94);filter:blur(6px)}}
+.planopt{background:var(--soft);border-color:var(--line);border-radius:14px} .planopt.on{background:var(--brand);color:var(--on-brand);border-color:var(--brand)} .planopt.on .muted{color:inherit;opacity:.6}
+.nav a{border-radius:9px;padding:7px 10px} .nav a.on{background:var(--brand-50);box-shadow:inset 0 1px 0 var(--hi)}
+.tabs{display:flex;gap:2px;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.tabs a{padding:6px 9px;border-radius:7px;color:var(--muted);text-decoration:none;cursor:pointer} .tabs a.on{color:var(--ink);background:var(--soft);box-shadow:inset 0 -2px 0 var(--ink)}
+.kbd{font-size:10.5px;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--muted);font-family:ui-monospace,SFMono-Regular,monospace}
+.composer{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px 0 16px;border-radius:16px;background:var(--float);-webkit-backdrop-filter:blur(30px) saturate(170%);backdrop-filter:blur(30px) saturate(170%);border:1px solid var(--line);box-shadow:inset 0 1px 0 var(--hi),0 16px 40px rgba(0,0,0,.3)}
+.composer input{flex:1;background:none;border:none;outline:none;font-size:14px}
+.toast{background:var(--float);color:var(--ink);-webkit-backdrop-filter:blur(30px);backdrop-filter:blur(30px);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,.3)}
+@media (prefers-reduced-transparency:reduce){.card,.win,.modal,.drawer,.composer,.glass{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--th)} .drawer{background:var(--sheet)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<div id="app"></div><div id="overlay"></div><div id="toast"></div>
+<script>
+// ---------- datos en memoria (mismos campos que las tablas actuales) ----------
+const Q=new URLSearchParams(location.search);
+if(Q.get("tema")==="claro")document.documentElement.classList.remove("dark");
+const CAP=!!Q.get("captura");
+const BASE=new Date(2026,11,16); // hoy: miércoles 16/12/2026
+const LUNES=-2; // lunes 14/12
+let S={
+ sec:Q.get("sec")||"inicio",
+ membresias:[ // Membresias(id, nombre, duracion, unidadDuracion, precio, activa)
+  {id:1,nombre:"Básica",duracion:1,unidad:"Meses",precio:100,activa:true},
+  {id:2,nombre:"Intermedia",duracion:1,unidad:"Meses",precio:400,activa:true},
+  {id:3,nombre:"Premium",duracion:1,unidad:"Meses",precio:600,activa:true},
+  {id:4,nombre:"Anual",duracion:12,unidad:"Meses",precio:2000,activa:true},
+  {id:5,nombre:"Semana",duracion:7,unidad:"Días",precio:150,activa:false}],
+ miembros:[ // Miembros(id, nombre, telefono, direccion, edad, estado, fechaRegistro, fechaInicio, fechaFin, idMembresia, huella)
+  {id:101,n:"Sofía Ramírez",tel:"5522339810",dir:"Av. Juárez 120, Centro",edad:29,ini:-30,fin:0,mem:3,huella:true,reg:"12/03/2025"},
+  {id:102,n:"Nicolás Martínez",tel:"5512345678",dir:"Calle Pino 44, Las Flores",edad:41,ini:-66,fin:299,mem:4,huella:true,reg:"02/10/2024"},
+  {id:103,n:"Jorge López",tel:"5590871122",dir:"Hidalgo 9, San José",edad:23,ini:-29,fin:1,mem:1,huella:true,reg:"17/11/2026"},
+  {id:104,n:"Hugo Peña",tel:"5533445566",dir:"Reforma 310, Centro",edad:35,ini:-13,fin:17,mem:2,huella:true,reg:"08/01/2026"},
+  {id:105,n:"Laura Medina",tel:"5577889900",dir:"Morelos 77, El Carmen",edad:31,ini:-18,fin:12,mem:2,huella:true,reg:"21/06/2025"},
+  {id:106,n:"Daniela Uribe",tel:"5544556677",dir:"Allende 15, Centro",edad:27,ini:-39,fin:-9,mem:3,huella:true,reg:"03/02/2025"},
+  {id:107,n:"Pablo Cárdenas",tel:"5566112233",dir:"Encino 8, Bosques",edad:38,ini:-4,fin:26,mem:3,huella:true,reg:"14/08/2024"},
+  {id:108,n:"Mario Torres",tel:"5588001144",dir:"Zaragoza 203, Centro",edad:45,ini:-26,fin:4,mem:2,huella:true,reg:"05/09/2026"},
+  {id:109,n:"Irene Valdés",tel:"5511002299",dir:"Guerrero 61, San José",edad:19,ini:null,fin:null,mem:null,huella:false,reg:"14/12/2026"},
+  {id:110,n:"Ana Vega",tel:"5530304040",dir:"Olivo 12, Las Flores",edad:33,ini:-27,fin:3,mem:2,huella:true,reg:"19/12/2025"},
+  {id:111,n:"Carlos Ibarra",tel:"5551516262",dir:"Juárez 455, El Carmen",edad:26,ini:-32,fin:-2,mem:1,huella:true,reg:"22/10/2026"},
+  {id:112,n:"Mónica Ríos",tel:"5573738484",dir:"Madero 30, Centro",edad:30,ini:-8,fin:22,mem:3,huella:false,reg:"30/11/2026"},
+  {id:113,n:"Fernanda Gil",tel:"5520203030",dir:"Cedro 5, Bosques",edad:36,ini:-200,fin:165,mem:4,huella:true,reg:"10/05/2025"},
+  {id:114,n:"Raúl Ortega",tel:"5547478585",dir:"Colón 98, San José",edad:52,ini:-45,fin:-15,mem:1,huella:true,reg:"01/07/2025"}],
+ pagos:[], visitas:[],
+ q:"", filtro:"todos", ficha:null, modal:null, rango:"mes", verRetiradas:false, pagSel:null
+};
+// pagos y visitas de los últimos 60 días (deterministas)
+(function(){let r=7;const rnd=()=>(r=(r*9301+49297)%233280)/233280;let pid=500,vid=900;
+ const nombresV=["Luis Herrera","Paola Cruz","Visitante","Diego Ruiz","Karla Soto","Andrés Mena","Valeria Paz","Tomás León"];
+ for(let d=-60;d<=0;d++){const n=Math.floor(rnd()*3.2)+(d>-17?1:0);
+  for(let k=0;k<n;k++){const m=rnd()<.3?1:rnd()<.55?2:rnd()<.9?3:4;S.pagos.push({id:pid++,mem:m,dia:d,hora:`${7+Math.floor(rnd()*13)}:${String(Math.floor(rnd()*60)).padStart(2,"0")}`,monto:[0,100,400,600,2000][m]})}
+  const v=Math.floor(rnd()*3);for(let k=0;k<v;k++)S.visitas.push({id:vid++,n:nombresV[Math.floor(rnd()*nombresV.length)],dia:d,hora:`${8+Math.floor(rnd()*11)}:${String(Math.floor(rnd()*60)).padStart(2,"0")}`,precio:80})}
+ S.pagos=S.pagos.filter(p=>p.dia!==0);S.visitas=S.visitas.filter(p=>p.dia!==0);
+ S.pagos.push({id:pid++,mem:3,dia:0,hora:"7:12",monto:600},{id:pid++,mem:2,dia:0,hora:"8:05",monto:400},{id:pid++,mem:1,dia:0,hora:"9:31",monto:100});
+ S.visitas.push({id:vid++,n:"Luis Herrera",dia:0,hora:"8:40",precio:80});})();
+// ---------- helpers ----------
+const $=s=>document.querySelector(s);
+const mem=id=>S.membresias.find(m=>m.id===id), mie=id=>S.miembros.find(m=>m.id===id);
+const ini=n=>n.split(" ").map(p=>p[0]).slice(0,2).join("");
+const fecha=d=>{const x=new Date(BASE);x.setDate(x.getDate()+d);return x};
+const fmt=d=>d==null?"—":fecha(d).toLocaleDateString("es-MX",{day:"2-digit",month:"2-digit",year:"numeric"});
+const fmtC=d=>fecha(d).toLocaleDateString("es-MX",{day:"numeric",month:"short"}).replace(".","");
+const money=n=>"$"+Math.round(n).toLocaleString("es-MX");
+const tel=t=>t.replace(/(\d{2})(\d{4})(\d{4})/,"$1 $2 $3");
+const dur=m=>`${m.duracion} ${m.unidad==="Días"?(m.duracion==1?"día":"días"):(m.duracion==1?"mes":"meses")}`;
+const dias=m=>m.unidad==="Días"?m.duracion:m.duracion*30;
+// estado: el backend guarda Activo/Inactivo (ActualizarEstadosMasivo); "Vence pronto" se calcula con fechaFin
+function est(s){if(s.fin==null)return{k:"gray",t:"Sin membresía",txt:"Sin membresía"};
+ if(s.fin<0)return{k:"bad",t:"Inactivo",txt:`Venció hace ${-s.fin} día${s.fin==-1?"":"s"}`};
+ if(s.fin<=5)return{k:"warn",t:"Vence pronto",txt:s.fin===0?"Vence hoy":`Quedan ${s.fin} día${s.fin==1?"":"s"}`};
+ return{k:"ok",t:"Activo",txt:`Quedan ${s.fin} días`}}
+const pill=e=>`<span class="pill ${e.k}"><i></i>${e.t}</span>`;
+const sum=(a,f)=>a.reduce((x,y)=>x+f(y),0);
+const ingresos=(d0,d1)=>sum(S.pagos.filter(p=>p.dia>=d0&&p.dia<=d1),p=>p.monto)+sum(S.visitas.filter(v=>v.dia>=d0&&v.dia<=d1),v=>v.precio);
+const I=(p,st="")=>`<svg class="i" style="${st}" viewBox="0 0 24 24">${({
+ home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.5 3.3-5.5 6.5-5.5s5.9 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c2 .7 3.2 2.4 3.5 5.2"/>',
+ cash:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/>',card:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/>',door:'<path d="M5 21V4a1 1 0 0 1 1-1h9l4 2v16"/><path d="M3 21h18"/>',
+ lock:'<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',plus:'<path d="M12 5v14M5 12h14"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',
+ check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',more:'<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+ fp:'<path d="M7.5 4.8A8 8 0 0 1 20 11.5c0 1.6-.1 3.2-.5 4.7"/><path d="M4.4 8.5A8 8 0 0 0 4 11c0 2.2-.4 3.8-1 5"/><path d="M8 11.3a4 4 0 0 1 8 .2c0 3.5-.6 6.5-2 9"/><path d="M12 11.5c0 4-1 7-3 9.5"/><path d="M6.7 19.5c.8-1.6 1.3-3.6 1.3-6"/>',
+ phone:'<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',pin:'<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+ cal:'<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',up:'<path d="M7 14l5-5 5 5"/>',down:'<path d="M7 10l5 5 5-5"/>',archive:'<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/>',
+ refresh:'<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/>',alert:'<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',chev:'<path d="M9 6l6 6-6 6"/>'})[p]}</svg>`;
+function toast(t){$("#toast").innerHTML=`<div class="toast">${t}</div>`;clearTimeout(window._tt);window._tt=setTimeout(()=>$("#toast").innerHTML="",2400)}
+function go(sec){S.sec=sec;S.ficha=null;S.modal=null;const u=new URL(location);u.searchParams.set("sec",sec);history.replaceState(null,"",u);render()}
+function set(k,v){S[k]=v;render()}
+
+// ---------- estructura ----------
+const SECS=[["inicio","Inicio","home"],["miembros","Miembros","users"],["pagos","Pagos","cash"],["membresias","Membresías","card"],["visitas","Visitas","door"]];
+function shell(titulo,sub,acciones,cuerpo){
+ const nVence=S.miembros.filter(s=>s.fin!=null&&s.fin>=0&&s.fin<=5).length, dark=document.documentElement.classList.contains("dark");
+ return `<div style="height:100vh;padding:10px"><div class="win" style="height:100%;display:flex;flex-direction:column;overflow:hidden">
+ <div style="flex:1;display:flex;min-height:0">
+ <aside style="width:224px;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px 10px 10px">
+  <div class="tabs" style="padding:0 2px 14px"><a class="on">Admin</a><a href="prototipo-cobro.html?variant=E&tema=${dark?"oscuro":"claro"}">Acceso</a></div>
+  <div style="padding:2px 10px 16px"><div class="serif" style="font-size:26px;line-height:1">Zona Fitness</div></div>
+  <div class="lab" style="padding:0 10px 6px"><span class="sq"></span>Secciones</div>
+  <nav class="nav" style="display:flex;flex-direction:column;gap:1px">${SECS.map(([k,l,i])=>`<a class="${S.sec===k?"on":""}" onclick="go('${k}')">${I(i)}${l}${k==="miembros"&&nVence?`<span class="k"><span class="pill warn" style="padding:1px 6px">${nVence}</span></span>`:""}</a>`).join("")}</nav>
+  <div class="lab" style="padding:18px 10px 6px"><span class="sq"></span>Atajos</div>
+  <nav class="nav" style="display:flex;flex-direction:column;gap:1px">
+   <a onclick="abrirCobro()">${I("cash")}Registrar pago<span class="k kbd">P</span></a>
+   <a onclick="go('miembros');set('modal',{tipo:'alta',paso:1,f:{n:'',tel:'',dir:'',edad:''}})">${I("plus")}Nuevo miembro<span class="k kbd">N</span></a>
+   <a onclick="go('visitas')">${I("door")}Pase de día<span class="k kbd">V</span></a></nav>
+  <a href="prototipo-cobro.html?variant=E&tema=${dark?"oscuro":"claro"}" class="btn" style="margin-top:auto;height:40px;justify-content:center;text-decoration:none;font-weight:600;color:var(--ink)">${I("lock")}Bloquear · modo acceso</a>
+ </aside>
+ <main style="flex:1;display:flex;flex-direction:column;min-width:0;position:relative">
+  <header style="display:flex;align-items:flex-end;gap:12px;padding:22px 28px 16px"><div style="flex:1"><h1 class="serif" style="font-size:34px;line-height:1">${titulo}</h1>${sub?`<div class="small muted" style="margin-top:6px">${sub}</div>`:""}</div>${acciones||""}</header>
+  <div style="flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 28px 84px">${cuerpo}</div>
+  <div style="position:absolute;left:28px;right:28px;bottom:14px;display:flex;justify-content:center;pointer-events:none"><div class="composer" style="width:min(640px,100%);pointer-events:auto">${I("search","color:var(--muted)")}<input placeholder="Buscar miembro, cobrar, registrar visita…" onkeydown="if(event.key==='Enter'&&this.value){S.q=this.value;S.filtro='todos';go('miembros')}"><span class="kbd">⌘K</span></div></div>
+ </main></div>
+ <footer style="display:flex;align-items:center;gap:16px;height:28px;padding:0 14px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)">
+  <span style="display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:var(--ok)"></span>Lector U.are.U 4500 listo</span>
+  <span>SQL Server conectado</span><span style="flex:1"></span><span>${S.miembros.length} miembros</span><span>Recepción · Caja 1</span><span class="num">v2.0</span></footer>
+ </div></div>`}
+
+// =================== INICIO ===================
+function kpi(lab,val,prev,nota){const d=prev?Math.round((val-prev)/prev*100):null;
+ return `<div class="card" style="padding:16px 18px"><div class="lab">${lab}</div><div class="num" style="font-size:26px;font-weight:700;letter-spacing:-.02em;margin-top:6px">${money(val)}</div>
+ <div class="small" style="margin-top:4px;display:flex;gap:6px;align-items:center">${d!=null?`<span style="color:var(--${d>=0?"ok":"bad"});display:inline-flex;align-items:center;font-weight:600">${I(d>=0?"up":"down","width:14px;height:14px;stroke-width:2.4")}${Math.abs(d)}%</span>`:""}<span class="muted">${nota}</span></div></div>`}
+function barras(datos,alto,hoyIdx){const max=Math.max(...datos.map(d=>d.v),1);
+ return `<div style="display:flex;align-items:flex-end;gap:10px;height:${alto}px;padding-top:18px">${datos.map((d,i)=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end">
+  <div class="tiny num ${d.v?"":"muted"}" style="font-weight:600;${i===hoyIdx?"":"color:var(--muted)"}">${d.v?money(d.v):""}</div>
+  <div style="width:100%;max-width:46px;height:${Math.max(d.v/max*100,d.v?4:1.5)}%;border-radius:6px 6px 3px 3px;background:${d.fut?"var(--track)":i===hoyIdx?"var(--brand)":"color-mix(in srgb,var(--brand) 45%,var(--track))"}"></div>
+  <div class="tiny ${i===hoyIdx?"":"muted"}" style="${i===hoyIdx?"font-weight:700":""}">${d.l}</div></div>`).join("")}</div>`}
+function Inicio(){
+ const hoy=ingresos(0,0),ayer=ingresos(-1,-1),sem=ingresos(LUNES,0),semAnt=ingresos(LUNES-7,-7),mes=ingresos(-15,0),mesAnt=ingresos(-45,-30);
+ const activos=S.miembros.filter(s=>s.fin!=null&&s.fin>=0);
+ const esperado=sum(activos,s=>mem(s.mem).precio), pagadoMes=sum(S.pagos.filter(p=>p.dia>=-15),p=>p.monto);
+ const semana=["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"].map((l,i)=>({l,v:LUNES+i<=0?ingresos(LUNES+i,LUNES+i):0,fut:LUNES+i>0}));
+ const semMes=[["1–6 dic",-15,-10],["7–13 dic",-9,-3],["14–20 dic",-2,0],["21–27 dic",1,0],["28–31 dic",1,0]].map(([l,a,b])=>({l,v:a<=b?ingresos(a,b):0,fut:a>0}));
+ const vencen=S.miembros.filter(s=>s.fin!=null&&s.fin>=-3&&s.fin<=7).sort((a,b)=>a.fin-b.fin);
+ const recientes=[...S.pagos.map(p=>({t:"m",...p})),...S.visitas.map(v=>({t:"v",...v}))].sort((a,b)=>b.dia-a.dia||b.hora.localeCompare(a.hora)).slice(0,6);
+ const visMes=S.visitas.filter(v=>v.dia>=-15);
+ return shell("Buenos días","Miércoles 16 de diciembre · los números incluyen membresías y visitas",
+  `<button class="btn" onclick="toast('Estados actualizados: 3 socios pasaron a Inactivo')">${I("refresh")}Actualizar estados</button><button class="btn brand" onclick="abrirCobro()">${I("cash")}Registrar pago</button>`,
+ `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
+   ${kpi("Hoy",hoy,ayer,"vs. ayer")}${kpi("Esta semana",sem,semAnt,"vs. misma fecha sem. pasada")}${kpi("Este mes",mes,mesAnt,"vs. noviembre a esta fecha")}
+   <div class="card" style="padding:16px 18px"><div class="lab">Ingreso esperado</div><div class="num" style="font-size:26px;font-weight:700;letter-spacing:-.02em;margin-top:6px">${money(esperado)}</div><div class="small muted" style="margin-top:4px">${activos.length} socios activos × precio de su plan</div></div></div>
+  <div style="display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;margin-top:12px">
+   <div class="card" style="padding:16px 18px"><div style="display:flex;justify-content:space-between"><b>Ingresos de la semana</b><span class="small muted">Lun 14 – Dom 20 dic</span></div>${barras(semana,190,2)}</div>
+   <div class="card" style="padding:16px 18px"><div style="display:flex;justify-content:space-between"><b>Ingresos por semana</b><span class="small muted">Diciembre</span></div>${barras(semMes,190,2)}</div>
+  </div>
+  <div style="display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;margin-top:12px">
+   <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px 10px"><b>Vencen esta semana</b><button class="btn sm ghost" onclick="S.filtro='vence';go('miembros')">Ver todos ${I("chev","width:14px;height:14px")}</button></div>
+    ${vencen.map(s=>{const e=est(s);return `<div style="display:flex;align-items:center;gap:12px;padding:9px 18px;border-top:1px solid var(--line)"><div class="av">${ini(s.n)}</div><div style="flex:1;min-width:0"><b style="font-weight:600">${s.n}</b><div class="tiny muted">${mem(s.mem).nombre} · ${money(mem(s.mem).precio)}</div></div><span class="small" style="color:var(--${e.k});font-weight:600;width:130px;text-align:right">${e.txt}</span><button class="btn sm" onclick="abrirCobro(${s.id})">Cobrar</button></div>`}).join("")}</div>
+   <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px 10px"><b>Pagos recientes</b><button class="btn sm ghost" onclick="go('pagos')">Ver pagos ${I("chev","width:14px;height:14px")}</button></div>
+    ${recientes.map(p=>`<div style="display:flex;align-items:center;gap:10px;padding:9px 18px;border-top:1px solid var(--line)"><span class="av" style="width:26px;height:26px;background:${p.t==="m"?"var(--brand-50)":"var(--soft)"};color:${p.t==="m"?"var(--brand-ink)":"var(--muted)"}">${I(p.t==="m"?"card":"door","width:13px;height:13px")}</span><div style="flex:1"><span style="font-weight:500">${p.t==="m"?mem(p.mem).nombre:"Visita · "+p.n}</span></div><span class="small muted num">${p.dia===0?"Hoy":p.dia===-1?"Ayer":fmtC(p.dia)} ${p.hora}</span><b class="num" style="width:70px;text-align:right">${money(p.monto||p.precio)}</b></div>`).join("")}
+    <div style="display:flex;justify-content:space-between;padding:10px 18px;border-top:1px solid var(--line);background:var(--soft);border-radius:0 0 12px 12px" class="small"><span class="muted">Visitas este mes</span><span><b class="num">${visMes.length}</b> <span class="muted">·</span> <b class="num">${money(sum(visMes,v=>v.precio))}</b></span></div></div>
+  </div>`)}
+
+// =================== MIEMBROS ===================
+function filtrar(){const q=S.q.trim().toLowerCase();return S.miembros.filter(s=>{
+ const e=est(s);if(S.filtro==="activo"&&!(s.fin!=null&&s.fin>=0))return false;if(S.filtro==="inactivo"&&!(s.fin==null||s.fin<0))return false;
+ if(S.filtro==="vence"&&e.k!=="warn")return false;if(S.filtro==="huella"&&s.huella)return false;
+ return !q||(s.n+" "+s.tel).toLowerCase().includes(q.replace(/\s/g,""))||s.n.toLowerCase().includes(q)}).sort((a,b)=>(a.fin??-999)<0&&(b.fin??-999)>=0?1:0)}
+function Miembros(){const L=filtrar(),all=S.miembros;
+ const c={todos:all.length,activo:all.filter(s=>s.fin!=null&&s.fin>=0).length,vence:all.filter(s=>est(s).k==="warn").length,inactivo:all.filter(s=>s.fin==null||s.fin<0).length,huella:all.filter(s=>!s.huella).length};
+ return shell("Miembros",`${c.activo} activos de ${c.todos}`,
+  `<div style="position:relative;width:280px"><span style="position:absolute;left:10px;top:10px;color:var(--muted)">${I("search")}</span><input class="input" id="q" style="padding-left:34px" placeholder="Buscar por nombre o teléfono" value="${S.q}" oninput="S.q=this.value;render();const i=$('#q');i.focus();i.setSelectionRange(99,99)"></div>
+   <button class="btn pri" onclick="set('modal',{tipo:'alta',paso:1,f:{n:'',tel:'',dir:'',edad:''}})">${I("plus")}Agregar miembro</button>`,
+ `<div style="display:flex;gap:6px;margin-bottom:12px">${[["todos","Todos"],["activo","Activos"],["vence","Vencen pronto"],["inactivo","Inactivos"],["huella","Sin huella"]].map(([k,l])=>`<button class="chip ${S.filtro===k?"on":""}" onclick="set('filtro','${k}')">${l} <span>${c[k]}</span></button>`).join("")}</div>
+ <div class="card" style="overflow:hidden"><table><thead><tr><th>Miembro</th><th>Membresía</th><th>Vigencia</th><th>Estado</th><th>Huella</th><th style="width:120px"></th></tr></thead><tbody>
+ ${L.map(s=>{const e=est(s),m=s.mem?mem(s.mem):null,tot=m?dias(m):1,pct=s.fin==null?0:Math.max(0,Math.min(100,s.fin/tot*100));
+  return `<tr class="row ${S.ficha===s.id?"sel":""}" onclick="set('ficha',${s.id})">
+   <td><div style="display:flex;align-items:center;gap:10px"><div class="av">${ini(s.n)}</div><div><b style="font-weight:600">${s.n}</b><div class="tiny muted num">${tel(s.tel)}</div></div></div></td>
+   <td>${m?`${m.nombre}<div class="tiny muted">${money(m.precio)} · ${dur(m)}</div>`:'<span class="muted">—</span>'}</td>
+   <td style="width:200px">${m?`<div class="small num" style="display:flex;justify-content:space-between"><span>${fmt(s.ini)} → ${fmt(s.fin)}</span></div><div class="bar" style="margin-top:6px"><i style="width:${pct}%;background:var(--${e.k==="ok"?"brand":e.k})"></i></div>`:'<span class="muted small">Sin vigencia</span>'}</td>
+   <td>${pill(e)}<div class="tiny muted" style="margin-top:3px">${e.k==="gray"?"":e.txt}</div></td>
+   <td>${s.huella?`<span style="color:var(--ok)" title="Registrada">${I("fp")}</span>`:`<button class="btn sm" style="color:var(--warn)" onclick="event.stopPropagation();toast('Abriendo registro de huella…')">${I("fp","width:14px;height:14px")}Registrar</button>`}</td>
+   <td><div class="acts" style="display:flex;gap:4px;justify-content:flex-end"><button class="btn sm ${e.k==="bad"||e.k==="warn"?"brand":""}" onclick="event.stopPropagation();abrirCobro(${s.id})">Cobrar</button><button class="btn sm icon" title="Editar" onclick="event.stopPropagation();set('ficha',${s.id})">${I("edit","width:14px;height:14px")}</button></div></td></tr>`}).join("")||`<tr><td colspan="6" class="muted" style="padding:30px;text-align:center">Nadie coincide con «${S.q}».</td></tr>`}
+ </tbody></table></div>`)}
+function ficha(){const s=mie(S.ficha);if(!s)return"";const e=est(s),m=s.mem?mem(s.mem):null,tot=m?dias(m):1,pct=s.fin==null?0:Math.max(0,Math.min(100,s.fin/tot*100));
+ return `<div class="drawer"><div style="padding:20px 22px">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><span class="tiny muted">MIEMBRO · ${s.id}</span><button class="btn sm icon ghost" onclick="set('ficha',null)">${I("x")}</button></div>
+  <div style="display:flex;gap:14px;align-items:center"><div class="av" style="width:56px;height:56px;font-size:18px">${ini(s.n)}</div><div style="flex:1"><div style="font-size:19px;font-weight:700;letter-spacing:-.01em">${s.n}</div><div style="margin-top:4px">${pill(e)}</div></div></div>
+  <div style="display:flex;gap:8px;margin:18px 0"><button class="btn brand" style="flex:1;justify-content:center;height:38px" onclick="abrirCobro(${s.id})">${I("cash")}${m?"Registrar pago":"Asignar membresía"}</button><button class="btn" style="height:38px">${I("edit")}Editar</button><button class="btn icon" style="height:38px;width:38px">${I("more")}</button></div>
+  <div class="card" style="padding:16px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:center"><b>${m?m.nombre:"Sin membresía"}</b>${m?`<span class="small muted">${money(m.precio)} · ${dur(m)}</span>`:""}</div>
+   ${m?`<div class="bar" style="margin:14px 0 8px;height:8px"><i style="width:${pct}%;background:var(--${e.k==="ok"?"brand":e.k})"></i></div>
+   <div style="display:flex;justify-content:space-between" class="small"><div><div class="lab">Inicio</div><b class="num">${fmt(s.ini)}</b></div><div style="text-align:center"><div class="lab">Restan</div><b class="num" style="color:var(--${e.k==="ok"?"ink":e.k})">${Math.max(s.fin,0)} días</b></div><div style="text-align:right"><div class="lab">Fin</div><b class="num">${fmt(s.fin)}</b></div></div>
+   ${s.fin<0?`<div class="small" style="margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--bad-50);color:var(--bad)">${e.txt}. Al pagar, la vigencia empieza hoy.</div>`:s.fin<=5?`<div class="small" style="margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--warn-50);color:var(--warn)">Si paga hoy, los días se suman: terminaría el ${fmt(s.fin+dias(m))}.</div>`:""}`
+   :`<div class="small muted" style="margin-top:8px">Nunca ha pagado una membresía.</div>`}</div>
+  <div class="card" style="padding:4px 16px;margin-bottom:10px">
+   ${[["phone","Teléfono",tel(s.tel)],["pin","Dirección",s.dir],["users","Edad",s.edad+" años"],["cal","Registrado",s.reg],["fp","Huella",s.huella?'<span style="color:var(--ok);font-weight:600">Registrada</span>':'<span style="color:var(--warn);font-weight:600">Pendiente</span>']].map(([i,l,v],k)=>`<div style="display:flex;align-items:center;gap:10px;padding:10px 0;${k?"border-top:1px solid var(--line)":""}"><span class="muted">${I(i)}</span><span class="muted" style="width:90px">${l}</span><span style="flex:1;text-align:right">${v}</span></div>`).join("")}</div>
+  <button class="btn danger ghost" style="width:100%;justify-content:center" onclick="set('modal',{tipo:'eliminar',id:${s.id}})">${I("trash")}Eliminar miembro</button>
+ </div></div>`}
+function modalAlta(){const m=S.modal,f=m.f;const err=m.err||{};
+ const campo=(k,l,ph,extra="")=>`<label style="display:block"><div class="small" style="font-weight:600;margin-bottom:5px">${l}</div><input class="input ${err[k]?"err":""}" placeholder="${ph}" value="${f[k]}" oninput="S.modal.f.${k}=this.value" ${extra}>${err[k]?`<div class="tiny" style="color:var(--bad);margin-top:4px">${err[k]}</div>`:""}</label>`;
+ const pasos=`<div style="display:flex;gap:6px;align-items:center" class="small">${["Datos","Huella","Membresía"].map((p,i)=>`<span style="display:flex;align-items:center;gap:6px;${i+1===m.paso?"font-weight:700":"color:var(--muted)"}"><span style="width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;${i+1<m.paso?"background:var(--brand);color:var(--on-brand)":i+1===m.paso?"background:var(--ink);color:var(--on-ink)":"background:var(--soft)"}">${i+1<m.paso?"✓":i+1}</span>${p}</span>${i<2?'<span class="muted">—</span>':""}`).join("")}</div>`;
+ let body;
+ if(m.paso===1) body=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${campo("n","Nombre completo","Ej. Laura Medina")}${campo("tel","Teléfono","10 dígitos",'inputmode="numeric"')}<div style="grid-column:1/3">${campo("dir","Dirección","Calle, número y colonia")}</div>${campo("edad","Edad","Años",'inputmode="numeric"')}</div>`;
+ else if(m.paso===2) body=`<div style="display:flex;gap:20px;align-items:center"><div style="width:120px;height:120px;border-radius:50%;background:var(--soft);display:grid;place-items:center;color:var(--brand-ink);flex:none;box-shadow:0 0 0 6px var(--brand-50)">${I("fp","width:56px;height:56px;stroke-width:1.4")}</div>
+   <div style="flex:1"><div style="font-size:16px;font-weight:700">Pide a ${f.n.split(" ")[0]||"la persona"} que ponga el dedo índice</div><div class="small muted" style="margin-top:4px">El lector necesita 4 lecturas del mismo dedo.</div>
+   <div style="display:flex;gap:6px;margin-top:14px">${[1,2,3,4].map(i=>`<div style="flex:1;height:8px;border-radius:4px;background:${i<=(m.lect||0)?"var(--brand)":"var(--track)"}"></div>`).join("")}</div><div class="small" style="margin-top:8px;font-weight:600">${(m.lect||0)>=4?'<span style="color:var(--ok)">Huella lista</span>':`Lectura ${(m.lect||0)+1} de 4`}</div>
+   <button class="btn sm" style="margin-top:10px" onclick="S.modal.lect=Math.min(4,(S.modal.lect||0)+1);render()">Simular lectura</button></div></div>`;
+ else body=`<div class="small muted" style="margin-bottom:10px">Puedes cobrar ahora o dejarlo para cuando pague.</div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${S.membresias.filter(x=>x.activa).map(x=>`<button class="planopt ${m.plan===x.id?"on":""}" onclick="S.modal.plan=${x.id};render()"><b>${x.nombre}</b><div style="font-size:16px;font-weight:700;margin-top:4px">${money(x.precio)}</div><div class="tiny muted">${dur(x)}</div></button>`).join("")}</div>`;
+ return `<div class="scrim" onclick="if(event.target===this)set('modal',null)"><div class="modal" style="width:600px">
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--line)"><div><b style="font-size:16px">Agregar miembro</b><div style="margin-top:8px">${pasos}</div></div><button class="btn sm icon ghost" onclick="set('modal',null)">${I("x")}</button></div>
+  <div style="padding:20px 22px">${body}</div>
+  <div style="display:flex;gap:8px;padding:14px 22px;border-top:1px solid var(--line)">${m.paso>1?`<button class="btn" onclick="S.modal.paso--;render()">Atrás</button>`:""}<div style="flex:1"></div>
+   ${m.paso===2?`<button class="btn ghost" onclick="S.modal.paso=3;render()">Registrar después</button>`:""}${m.paso===3?`<button class="btn ghost" onclick="guardarAlta(false)">Guardar sin cobrar</button>`:""}
+   <button class="btn ${m.paso===3?"brand":"pri"}" onclick="${m.paso===1?"validarAlta()":m.paso===2?"S.modal.paso=3;render()":"guardarAlta(true)"}">${m.paso===3?(m.plan?`${I("check")}Guardar y cobrar ${money(mem(m.plan).precio)}`:"Elige un plan"):"Continuar"}</button></div>
+ </div></div>`}
+function validarAlta(){const f=S.modal.f,e={}; // mismas reglas que MiembrosValidador
+ if(f.n.trim().length<3)e.n="Escribe nombre y apellido.";if(!/^\d{10}$/.test(f.tel.replace(/\s/g,"")))e.tel="Debe tener 10 dígitos.";
+ if(f.dir.trim().length<5)e.dir="Escribe calle y número.";if(!(+f.edad>=10&&+f.edad<=99))e.edad="Entre 10 y 99 años.";
+ S.modal.err=e;if(!Object.keys(e).length)S.modal.paso=2;render()}
+function guardarAlta(cobrar){const m=S.modal,f=m.f,id=Math.max(...S.miembros.map(x=>x.id))+1,p=cobrar&&m.plan?mem(m.plan):null;
+ S.miembros.unshift({id,n:f.n.trim(),tel:f.tel.replace(/\s/g,""),dir:f.dir,edad:+f.edad,ini:p?0:null,fin:p?dias(p):null,mem:p?p.id:null,huella:(m.lect||0)>=4,reg:fmt(0)});
+ if(p)S.pagos.push({id:Date.now(),mem:p.id,dia:0,hora:"10:05",monto:p.precio});
+ S.modal=null;S.ficha=id;toast(`${f.n.split(" ")[0]} quedó registrado${p?` · cobrado ${money(p.precio)}`:""}`);render()}
+
+// =================== cobro (equivale a PagoButWindow + RegistrarPago) ===================
+function abrirCobro(id){const s=id?mie(id):null;S.modal={tipo:"cobro",id:id||null,plan:s&&s.mem&&mem(s.mem).activa?s.mem:2,q:""};render()}
+function modalCobro(){const m=S.modal,s=m.id?mie(m.id):null,p=mem(m.plan);
+ if(!s){const q=m.q.toLowerCase(),L=S.miembros.filter(x=>!q||x.n.toLowerCase().includes(q)).slice(0,6);
+  return `<div class="scrim" onclick="if(event.target===this)set('modal',null)"><div class="modal" style="width:480px"><div style="padding:16px 18px;border-bottom:1px solid var(--line)"><b style="font-size:15px">Registrar pago</b><div class="small muted">¿A quién le cobras?</div><input class="input" id="qc" style="margin-top:12px" placeholder="Buscar miembro" value="${m.q}" oninput="S.modal.q=this.value;render();const i=$('#qc');i.focus();i.setSelectionRange(99,99)"></div>
+  ${L.map(x=>{const e=est(x);return `<button onclick="S.modal.id=${x.id};S.modal.plan=${x.mem&&mem(x.mem).activa?x.mem:2};render()" style="display:flex;width:100%;align-items:center;gap:10px;padding:10px 18px;text-align:left;border-bottom:1px solid var(--line)"><div class="av">${ini(x.n)}</div><div style="flex:1"><b style="font-weight:600">${x.n}</b><div class="tiny muted">${x.mem?mem(x.mem).nombre:"Sin membresía"}</div></div>${pill(e)}</button>`}).join("")}</div></div>`}
+ const base=s.fin==null||s.fin<0?0:s.fin,nuevo=base+dias(p);
+ return `<div class="scrim" onclick="if(event.target===this)set('modal',null)"><div class="modal" style="width:540px">
+  <div style="display:flex;gap:12px;align-items:center;padding:18px 20px;border-bottom:1px solid var(--line)"><div class="av">${ini(s.n)}</div><div style="flex:1"><b style="font-size:15px">Registrar pago</b><div class="small muted">${s.n} · ${est(s).txt}</div></div><button class="btn sm icon ghost" onclick="set('modal',null)">${I("x")}</button></div>
+  <div style="padding:18px 20px"><div class="lab" style="margin-bottom:8px">Membresía</div>
+   <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${S.membresias.filter(x=>x.activa).map(x=>`<button class="planopt ${x.id===m.plan?"on":""}" onclick="S.modal.plan=${x.id};render()"><b>${x.nombre}</b><div style="font-size:16px;font-weight:700;margin-top:4px">${money(x.precio)}</div><div class="tiny muted">${dur(x)}</div></button>`).join("")}</div>
+   <div style="display:flex;align-items:center;gap:14px;background:var(--soft);border-radius:10px;padding:12px 14px;margin-top:14px">
+    <div><div class="lab">Vigencia actual</div><b class="num">${fmt(s.fin)}</b></div><div style="flex:1;border-top:2px dashed var(--track)"></div>
+    <div style="text-align:right"><div class="lab">Nueva vigencia</div><b class="num" style="color:var(--brand-ink)">${fmt(nuevo)}</b></div></div>
+   <div class="tiny muted" style="margin-top:8px">${base>0?`Se suman a los ${base} días que le quedan.`:"La vigencia empieza hoy."}</div></div>
+  <div style="display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid var(--line)"><button class="btn" onclick="set('modal',null)">Cancelar</button><button class="btn brand" onclick="cobrar()">${I("check")}Cobrar ${money(p.precio)}</button></div>
+ </div></div>`}
+function cobrar(){const m=S.modal,s=mie(m.id),p=mem(m.plan),base=s.fin==null||s.fin<0?0:s.fin;
+ if(base===0)s.ini=0;s.fin=base+dias(p);s.mem=p.id;S.pagos.push({id:Date.now(),mem:p.id,dia:0,hora:"10:0"+(S.pagos.length%10),monto:p.precio});
+ S.modal=null;toast(`Cobrado ${money(p.precio)} · ${s.n.split(" ")[0]} vence el ${fmt(s.fin)}`);render()}
+function modalEliminar(){const s=mie(S.modal.id);return `<div class="scrim" onclick="if(event.target===this)set('modal',null)"><div class="modal" style="width:420px;padding:22px">
+ <div style="width:40px;height:40px;border-radius:10px;background:var(--bad-50);color:var(--bad);display:grid;place-items:center">${I("trash")}</div>
+ <div style="font-size:16px;font-weight:700;margin-top:14px">¿Eliminar a ${s.n}?</div><div class="small muted" style="margin-top:6px;line-height:1.5">Se borra su ficha y su huella. Los pagos que hizo se conservan en los reportes.</div>
+ <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:20px"><button class="btn" onclick="set('modal',null)">Cancelar</button><button class="btn danger fill" onclick="S.miembros=S.miembros.filter(x=>x.id!==${s.id});S.modal=null;S.ficha=null;toast('Miembro eliminado');render()">Eliminar</button></div></div></div>`}
+
+// =================== PAGOS ===================
+const RANGOS={hoy:["Hoy",0,0],semana:["Esta semana",LUNES,0],mes:["Este mes",-15,0],ant:["Mes anterior",-45,-16]};
+function Pagos(){const [lab,a,b]=RANGOS[S.rango];
+ const P=S.pagos.filter(p=>p.dia>=a&&p.dia<=b).sort((x,y)=>y.dia-x.dia||y.hora.localeCompare(x.hora)),V=S.visitas.filter(v=>v.dia>=a&&v.dia<=b);
+ const tm=sum(P,p=>p.monto),tv=sum(V,v=>v.precio);
+ const activos=S.miembros.filter(s=>s.fin!=null&&s.fin>=0);
+ const porMem=S.membresias.filter(m=>m.activa||activos.some(s=>s.mem===m.id)).map(m=>({m,total:sum(P.filter(p=>p.mem===m.id),p=>p.monto),n:P.filter(p=>p.mem===m.id).length,act:activos.filter(s=>s.mem===m.id).length}));
+ const maxM=Math.max(...porMem.map(x=>x.total),1), sel=S.pagSel;
+ const filas=sel?P.filter(p=>p.mem===sel):P;
+ return shell("Pagos","Membresías y visitas cobradas",
+  `<div class="seg">${Object.entries(RANGOS).map(([k,[l]])=>`<button class="${S.rango===k?"on":""}" onclick="S.pagSel=null;set('rango','${k}')">${l}</button>`).join("")}</div><button class="btn">${I("cal")}Personalizado</button>`,
+ `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
+   <div class="card" style="padding:16px 18px"><div class="lab">Total · ${lab.toLowerCase()}</div><div class="num" style="font-size:26px;font-weight:700;letter-spacing:-.02em;margin-top:6px">${money(tm+tv)}</div><div class="small muted" style="margin-top:4px">${P.length+V.length} movimientos</div></div>
+   <div class="card" style="padding:16px 18px"><div class="lab">Membresías</div><div class="num" style="font-size:26px;font-weight:700;letter-spacing:-.02em;margin-top:6px">${money(tm)}</div><div class="small muted" style="margin-top:4px">${P.length} pagos</div></div>
+   <div class="card" style="padding:16px 18px"><div class="lab">Visitas</div><div class="num" style="font-size:26px;font-weight:700;letter-spacing:-.02em;margin-top:6px">${money(tv)}</div><div class="small muted" style="margin-top:4px">${V.length} visitas</div></div></div>
+  <div style="display:grid;grid-template-columns:380px 1fr;gap:12px;margin-top:12px;align-items:start">
+   <div class="card"><div style="padding:14px 18px 6px"><b>Por membresía</b><div class="tiny muted" style="margin-top:2px">Toca una para filtrar la lista</div></div>
+    ${porMem.map(({m,total,n,act})=>`<button onclick="set('pagSel',${sel===m.id?"null":m.id})" style="display:block;width:100%;text-align:left;padding:12px 18px;border-top:1px solid var(--line);${sel===m.id?"background:var(--brand-50)":""}">
+     <div style="display:flex;justify-content:space-between;align-items:baseline"><span><b style="font-weight:600">${m.nombre}</b>${m.activa?"":' <span class="pill gray">Retirada</span>'}</span><b class="num">${money(total)}</b></div>
+     <div class="bar" style="margin:8px 0 6px"><i style="width:${total/maxM*100}%;background:var(--brand)"></i></div>
+     <div class="tiny muted" style="display:flex;justify-content:space-between"><span>${n} pago${n==1?"":"s"} · ${money(m.precio)} c/u</span><span>${act} activo${act==1?"":"s"} · esperado ${money(act*m.precio)}</span></div></button>`).join("")}</div>
+   <div class="card" style="overflow:hidden"><div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px"><b>${sel?`Pagos de ${mem(sel).nombre}`:"Todos los pagos"} <span class="muted" style="font-weight:400">· ${filas.length}</span></b>${sel?`<button class="btn sm ghost" onclick="set('pagSel',null)">${I("x","width:14px;height:14px")}Quitar filtro</button>`:""}</div>
+    <div style="max-height:470px;overflow:auto"><table><thead><tr><th>Fecha</th><th>Membresía</th><th style="text-align:right">Monto</th></tr></thead><tbody>
+    ${filas.slice(0,40).map(p=>`<tr><td class="num">${p.dia===0?"Hoy":p.dia===-1?"Ayer":fmt(p.dia)} <span class="muted">${p.hora}</span></td><td>${mem(p.mem).nombre}</td><td class="num" style="text-align:right;font-weight:600">${money(p.monto)}</td></tr>`).join("")||`<tr><td colspan="3" class="muted" style="padding:24px;text-align:center">Sin pagos en este periodo.</td></tr>`}
+    </tbody></table></div></div>
+  </div>`)}
+
+// =================== MEMBRESÍAS ===================
+function Membresias(){const L=S.membresias.filter(m=>m.activa||S.verRetiradas);
+ const vig=id=>S.miembros.filter(s=>s.mem===id&&s.fin!=null&&s.fin>=0).length; // ContarSociosVigentesPorMembresia
+ const n=S.nuevo||(S.nuevo={nombre:"",duracion:"1",unidad:"Meses",precio:""});
+ return shell("Membresías","Planes que se pueden cobrar",
+  `<label class="small" style="display:flex;align-items:center;gap:8px;cursor:pointer"><span style="width:32px;height:18px;border-radius:9px;background:${S.verRetiradas?"var(--brand)":"var(--track)"};position:relative;transition:background .15s"><span style="position:absolute;top:2px;left:${S.verRetiradas?16:2}px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s"></span></span><input type="checkbox" hidden ${S.verRetiradas?"checked":""} onchange="set('verRetiradas',this.checked)">Mostrar retirados</label>`,
+ `<div style="display:grid;grid-template-columns:1fr 340px;gap:12px;align-items:start">
+  <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px">${L.map(m=>{const v=vig(m.id);return `<div class="card" style="padding:18px;${m.activa?"":"opacity:.6"}">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><div style="font-size:16px;font-weight:700">${m.nombre}</div><div class="small muted">${dur(m)}</div></div>${m.activa?'<span class="pill ok"><i></i>Activa</span>':'<span class="pill gray"><i></i>Retirada</span>'}</div>
+    <div class="num" style="font-size:30px;font-weight:800;letter-spacing:-.02em;margin:16px 0 4px">${money(m.precio)}</div>
+    <div class="small muted">${v} socio${v==1?"":"s"} vigente${v==1?"":"s"} · ${money(v*m.precio)} esperado</div>
+    <div style="display:flex;gap:6px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">${m.activa?`<button class="btn sm danger" onclick="set('modal',{tipo:'retirar',id:${m.id}})">${I("archive","width:14px;height:14px")}Retirar</button>`:`<span class="tiny muted">Ya no aparece al cobrar. Sus socios conservan su vigencia.</span>`}</div></div>`}).join("")}</div>
+  <div class="card" style="padding:18px"><b style="font-size:15px">Nuevo plan</b><div class="small muted" style="margin-top:2px">Aparecerá al cobrar en recepción.</div>
+   <label style="display:block;margin-top:16px"><div class="small" style="font-weight:600;margin-bottom:5px">Nombre</div><input class="input" placeholder="Ej. Estudiante" value="${n.nombre}" oninput="S.nuevo.nombre=this.value"></label>
+   <div style="margin-top:12px"><div class="small" style="font-weight:600;margin-bottom:5px">Duración</div><div style="display:flex;gap:8px"><input class="input num" style="width:80px" inputmode="numeric" value="${n.duracion}" oninput="S.nuevo.duracion=this.value"><div class="seg" style="flex:1">${["Días","Meses"].map(u=>`<button class="${n.unidad===u?"on":""}" style="flex:1" onclick="S.nuevo.unidad='${u}';render()">${u}</button>`).join("")}</div></div></div>
+   <label style="display:block;margin-top:12px"><div class="small" style="font-weight:600;margin-bottom:5px">Precio</div><div style="position:relative"><span style="position:absolute;left:11px;top:9px" class="muted">$</span><input class="input num" style="padding-left:22px" inputmode="decimal" placeholder="0.00" value="${n.precio}" oninput="S.nuevo.precio=this.value"></div><div class="tiny muted" style="margin-top:4px">En pesos MXN, ej. 50.00 o 1,250.00</div></label>
+   <button class="btn pri" style="width:100%;justify-content:center;height:38px;margin-top:16px" onclick="crearPlan()">${I("plus")}Agregar plan</button></div>
+ </div>`)}
+function crearPlan(){const n=S.nuevo,p=parseFloat(String(n.precio).replace(/[$,]/g,""));if(!n.nombre.trim()||!(+n.duracion>0)||!(p>0)){toast("Revisa nombre, duración y precio");return}
+ S.membresias.push({id:Date.now(),nombre:n.nombre.trim(),duracion:+n.duracion,unidad:n.unidad,precio:p,activa:true});S.nuevo=null;toast(`Plan ${n.nombre} agregado`);render()}
+function modalRetirar(){const m=mem(S.modal.id),v=S.miembros.filter(s=>s.mem===m.id&&s.fin!=null&&s.fin>=0).length;
+ return `<div class="scrim" onclick="if(event.target===this)set('modal',null)"><div class="modal" style="width:440px;padding:22px">
+ <div style="width:40px;height:40px;border-radius:10px;background:var(--warn-50);color:var(--warn);display:grid;place-items:center">${I("archive")}</div>
+ <div style="font-size:16px;font-weight:700;margin-top:14px">¿Retirar el plan ${m.nombre}?</div>
+ <div class="small muted" style="margin-top:6px;line-height:1.55">Dejará de aparecer al cobrar. ${v?`<b style="color:var(--ink)">${v} socio${v==1?"":"s"} vigente${v==1?"":"s"}</b> lo conservan hasta que venza; después tendrán que elegir otro plan.`:"Nadie lo tiene vigente."} Los pagos y reportes no cambian.</div>
+ <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:20px"><button class="btn" onclick="set('modal',null)">Cancelar</button><button class="btn danger fill" onclick="mem(${m.id}).activa=false;S.modal=null;toast('Plan retirado');render()">Retirar plan</button></div></div></div>`}
+
+// =================== VISITAS ===================
+function Visitas(){const V=S.visitas.filter(v=>v.dia>=-15).sort((a,b)=>b.dia-a.dia||b.hora.localeCompare(a.hora)),hoy=V.filter(v=>v.dia===0);
+ const f=S.visita||(S.visita={n:"",precio:"80"});
+ const grupos={};V.forEach(v=>(grupos[v.dia]=grupos[v.dia]||[]).push(v));
+ return shell("Visitas","Pases de un día · diciembre",``,
+ `<div style="display:grid;grid-template-columns:340px 1fr;gap:12px;align-items:start">
+  <div style="display:flex;flex-direction:column;gap:12px">
+   <div class="card" style="padding:18px"><b style="font-size:15px">Registrar visita</b>
+    <label style="display:block;margin-top:14px"><div class="small" style="font-weight:600;margin-bottom:5px">Nombre</div><input class="input" id="vn" placeholder="Nombre del visitante" value="${f.n}" oninput="S.visita.n=this.value" onkeydown="if(event.key==='Enter')registrarVisita()"></label>
+    <div style="margin-top:12px"><div class="small" style="font-weight:600;margin-bottom:5px">Precio</div><div style="display:flex;gap:6px">${["80","50","100"].map(p=>`<button class="chip ${f.precio===p?"on":""}" onclick="S.visita.precio='${p}';render()">$${p}</button>`).join("")}<input class="input num" style="width:90px;height:30px" value="${["80","50","100"].includes(f.precio)?"":f.precio}" placeholder="Otro" oninput="S.visita.precio=this.value"></div></div>
+    <div class="small muted" style="margin-top:12px">${I("cal","width:14px;height:14px;vertical-align:-2px")} Hoy, ${fmt(0)}</div>
+    <button class="btn brand" style="width:100%;justify-content:center;height:40px;margin-top:14px" onclick="registrarVisita()">${I("check")}Cobrar ${money(+f.precio||0)}</button></div>
+   <div class="card" style="padding:16px 18px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
+    <div><div class="lab">Hoy</div><div class="num" style="font-size:20px;font-weight:700;margin-top:4px">${hoy.length}</div><div class="tiny muted num">${money(sum(hoy,v=>v.precio))}</div></div>
+    <div><div class="lab">Este mes</div><div class="num" style="font-size:20px;font-weight:700;margin-top:4px">${V.length}</div><div class="tiny muted num">${money(sum(V,v=>v.precio))}</div></div></div>
+  </div>
+  <div class="card" style="overflow:hidden"><div style="max-height:600px;overflow:auto">
+   ${Object.keys(grupos).sort((a,b)=>b-a).map(d=>`<div style="display:flex;justify-content:space-between;padding:10px 18px;background:var(--soft);border-bottom:1px solid var(--line);position:sticky;top:0" class="small"><b>${+d===0?"Hoy":+d===-1?"Ayer":fecha(+d).toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"})}</b><span class="muted num">${grupos[d].length} · ${money(sum(grupos[d],v=>v.precio))}</span></div>
+    ${grupos[d].map(v=>`<div class="vrow" style="display:flex;align-items:center;gap:12px;padding:9px 18px;border-bottom:1px solid var(--line)"><div class="av" style="width:28px;height:28px">${ini(v.n)}</div><span style="flex:1;font-weight:500">${v.n}</span><span class="small muted num">${v.hora}</span><b class="num" style="width:60px;text-align:right">${money(v.precio)}</b><button class="btn sm icon ghost" title="Eliminar" onclick="S.visitas=S.visitas.filter(x=>x.id!==${v.id});toast('Visita eliminada');render()">${I("trash","width:14px;height:14px")}</button></div>`).join("")}`).join("")}
+  </div></div>
+ </div>`)}
+function registrarVisita(){const f=S.visita,p=+String(f.precio).replace(/[$,]/g,"");if(f.n.trim().length<2||!(p>0)){toast("Escribe el nombre y un precio válido");return}
+ S.visitas.push({id:Date.now(),n:f.n.trim(),dia:0,hora:"10:1"+(S.visitas.length%10),precio:p});S.visita={n:"",precio:"80"};toast(`Visita de ${f.n.trim()} · ${money(p)}`);render()}
+
+// ---------- render ----------
+function protoBar(){return CAP?"":`<div class="proto" style="top:20px;bottom:auto;left:50%;transform:translateX(-50%);opacity:.9">${SECS.map(([k,l])=>`<button style="${S.sec===k?"background:#fff;color:#111;font-weight:700":""}" onclick="go('${k}')">${l}</button>`).join("")}<button onclick="const u=new URL(location);u.searchParams.set('tema',document.documentElement.classList.contains('dark')?'claro':'oscuro');location.replace(u)">${document.documentElement.classList.contains("dark")?"☀":"☾"}</button></div>`}
+function render(){$("#app").innerHTML=({inicio:Inicio,miembros:Miembros,pagos:Pagos,membresias:Membresias,visitas:Visitas}[S.sec]||Inicio)()+(S.ficha&&S.sec==="miembros"?ficha():"")+protoBar();
+ const m=S.modal;$("#overlay").innerHTML=!m?"":m.tipo==="cobro"?modalCobro():m.tipo==="alta"?modalAlta():m.tipo==="eliminar"?modalEliminar():m.tipo==="retirar"?modalRetirar():"";
+ console.log("[estado]",{sec:S.sec,modal:S.modal,miembros:S.miembros.length,pagos:S.pagos.length,visitas:S.visitas.length})}
+addEventListener("keydown",e=>{if(e.key==="Escape"){S.modal=null;S.ficha=null;render()}});
+render();
+// estados para capturas: ?ficha=101 · ?modal=cobro:106 | alta | alta2 | retirar:3
+if(Q.get("ficha"))set("ficha",+Q.get("ficha"));
+if(Q.get("filtro"))set("filtro",Q.get("filtro"));
+if(Q.get("rango"))set("rango",Q.get("rango"));
+({cobro:a=>abrirCobro(+a||null),alta:()=>set("modal",{tipo:"alta",paso:1,f:{n:"Valeria Paz",tel:"55 1234",dir:"",edad:"24"},err:{tel:"Debe tener 10 dígitos.",dir:"Escribe calle y número."}}),
+  alta2:()=>set("modal",{tipo:"alta",paso:2,lect:2,f:{n:"Valeria Paz",tel:"5512345678",dir:"Roble 3",edad:"24"}}),retirar:a=>set("modal",{tipo:"retirar",id:+a})})[(Q.get("modal")||"").split(":")[0]]?.((Q.get("modal")||"").split(":")[1]);
+</script></body></html>
