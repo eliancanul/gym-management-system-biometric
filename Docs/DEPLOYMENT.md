@@ -596,3 +596,9 @@ sqlcmd -S .\SQLEXPRESS01 -E -d SistemaGimnasio -b -Q "EXEC dbo.usp_Configuracion
 ```
 
 Detalle en [Docs/ASISTENCIA.md §7](ASISTENCIA.md).
+
+Para guardar los rechazos de acceso por huella (#59) aplique también [database/migrations/009_auditoria_rechazo_huella.sql](../database/migrations/009_auditoria_rechazo_huella.sql), que solo crea un índice filtrado sobre `dbo.AuditoriaOperaciones` (idempotente, sin permisos nuevos):
+
+```powershell
+sqlcmd -S .\SQLEXPRESS01 -E -d SistemaGimnasio -b -i "database/migrations/009_auditoria_rechazo_huella.sql"
+```

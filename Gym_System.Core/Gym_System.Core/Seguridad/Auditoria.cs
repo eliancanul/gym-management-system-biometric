@@ -29,6 +29,8 @@ namespace Gym_System.Core
         public const string PlanRetirar = "PLAN_RETIRAR";
         public const string AccesoExcepcion = "ACCESO_EXCEPCION";
         public const string AsistenciaManual = "ASISTENCIA_MANUAL";
+        /// <summary>Rechazo de un socio identificado por huella (vencido, sin plan, pendiente de inicio); deduplicado por ventana.</summary>
+        public const string AccesoRechazoHuella = "ACCESO_RECHAZO_HUELLA";
         public const string AsistenciaContingencia = "ASISTENCIA_CONTINGENCIA";
         public const string OperadorCrear = "OPERADOR_CREAR";
         public const string OperadorEditar = "OPERADOR_EDITAR";

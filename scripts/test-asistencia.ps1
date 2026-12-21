@@ -140,6 +140,7 @@ try {
     $mig004Path = Join-Path $RepoRoot "database\migrations\004_asistencia.sql"
     $mig005Path = Join-Path $RepoRoot "database\migrations\005_comprobantes.sql"
     $mig006Path = Join-Path $RepoRoot "database\migrations\006_asistencia_endurecida.sql"
+    $mig009Path = Join-Path $RepoRoot "database\migrations\009_auditoria_rechazo_huella.sql"
     $fingerprintMgrPath = Join-Path $RepoRoot "BiometricApp\BiometricApp\BiometricApp\FingerprintManager.cs"
     $leastPrivPath = Join-Path $RepoRoot "scripts\Configure-SqlLeastPrivilege.sql"
     $asistenciaPath = Join-Path $RepoRoot "Gym_System.Core\Gym_System.Core\Asistencia.cs"
@@ -162,6 +163,7 @@ try {
     foreach ($fileInfo in @(
         @{ Label = "database/migrations/004_asistencia.sql"; Path = $mig004Path },
         @{ Label = "database/migrations/006_asistencia_endurecida.sql"; Path = $mig006Path },
+        @{ Label = "database/migrations/009_auditoria_rechazo_huella.sql"; Path = $mig009Path },
         @{ Label = "database/SistemaGimnasio.sql"; Path = $schemaPath },
         @{ Label = "scripts/Configure-SqlLeastPrivilege.sql"; Path = $leastPrivPath },
         @{ Label = "Gym_System.Core/Asistencia.cs"; Path = $asistenciaPath },
@@ -189,12 +191,15 @@ try {
     $mig004Text = Get-Content -LiteralPath $mig004Path -Raw -Encoding UTF8
     $mig005Text = Get-Content -LiteralPath $mig005Path -Raw -Encoding UTF8
     $mig006Text = Get-Content -LiteralPath $mig006Path -Raw -Encoding UTF8
+    $mig009Text = if (Test-Path -LiteralPath $mig009Path) { Get-Content -LiteralPath $mig009Path -Raw -Encoding UTF8 } else { "" }
     $fingerprintMgrText = Get-Content -LiteralPath $fingerprintMgrPath -Raw -Encoding UTF8
     $leastPrivText = Get-Content -LiteralPath $leastPrivPath -Raw -Encoding UTF8
     $asistenciaText = Get-Content -LiteralPath $asistenciaPath -Raw -Encoding UTF8
     $coreCsprojText = Get-Content -LiteralPath $coreCsprojPath -Raw -Encoding UTF8
     $permisoText = Get-Content -LiteralPath $permisoPath -Raw -Encoding UTF8
     $autorizacionText = Get-Content -LiteralPath $autorizacionPath -Raw -Encoding UTF8
+    $auditoriaText = Get-Content -LiteralPath (Join-Path $RepoRoot "Gym_System.Core\Gym_System.Core\Seguridad\Auditoria.cs") -Raw -Encoding UTF8
+    $auditoriaConexionText = Get-Content -LiteralPath (Join-Path $RepoRoot "Gym_System.Core\Gym_System.Core\Seguridad\Auditoria_conexion.cs") -Raw -Encoding UTF8
     $accesoXamlText = Get-Content -LiteralPath $accesoXamlPath -Raw -Encoding UTF8
     $accesoCsText = Get-Content -LiteralPath $accesoCsPath -Raw -Encoding UTF8
     $appCsText = Get-Content -LiteralPath $appCsPath -Raw -Encoding UTF8
@@ -357,6 +362,45 @@ try {
         ($mainWindowText -match 'acessoButton_Click[\s\S]{0,900}catch\s*\(\s*Exception\s+ex\s*\)[\s\S]{0,120}MostrarDatosNoDisponibles') -and
         ($mainWindowText -match 'EjecutarConPermiso[\s\S]{0,700}catch\s*\(\s*System\.Data\.SqlClient\.SqlException')
     ) "Caché vacía/invalidada con SQL caído -> evento IdentificacionNoDisponible -> panel ámbar; SQL caído al abrir Acceso -> vista en contingencia / mensaje controlado"
+
+    Assert-Check "Core: el rechazo por huella de un socio identificado se guarda deduplicado y sin alterar la decisión (#59)" (
+        ($asistenciaText -match 'const\s+int\s+VentanaRechazoHuellaSegundos\s*=\s*60\s*;') -and
+        ($auditoriaText -match 'AccesoRechazoHuella\s*=\s*"ACCESO_RECHAZO_HUELLA"') -and
+        ($asistenciaText -match 'RegistrarRechazoHuellaSeguro\s*\(\s*solicitud\s*,\s*resultadoConfirmado\s*,\s*ahoraUtcConfirmado\s*\)') -and
+        ($asistenciaText -match 'OperacionAuditoria\.AccesoRechazoHuella') -and
+        ($asistenciaText -match 'string\.Equals\(\s*solicitud\.Origen\s*,\s*OrigenAsistencia\.Huella') -and
+        ($asistenciaText -match 'EstadoDecisionAcceso\.Vencido[\s\S]{0,120}EstadoDecisionAcceso\.SinPlan[\s\S]{0,120}EstadoDecisionAcceso\.PendienteInicio') -and
+        (-not ($asistenciaText -match 'private\s+void\s+RegistrarRechazoHuellaSeguro[\s\S]{0,2500}EstadoDecisionAcceso\.NoIdentificado')) -and
+        ($auditoriaConexionText -match "WHERE\s+NOT\s+EXISTS[\s\S]*?dbo\.AuditoriaOperaciones\s+WITH\s*\(\s*UPDLOCK,\s*HOLDLOCK\s*\)\s+WHERE\s+operacion\s*=\s*N'ACCESO_RECHAZO_HUELLA'[\s\S]*?DATEADD\(SECOND,\s*-@VentanaSegundos,\s*@FechaUtc\)") -and
+        ($auditoriaConexionText -match 'ventanaSegundos\s*<=\s*0[\s\S]*?ArgumentOutOfRangeException') -and
+        ($mig009Text -match "CREATE\s+(UNIQUE\s+)?NONCLUSTERED\s+INDEX\s+IX_AuditoriaOperaciones_RechazoHuella[\s\S]*?\(\s*entidadId\s*,\s*motivo\s*,\s*fechaUtc\s+DESC\s*\)[\s\S]*?WHERE\s+operacion\s*=\s*N'{1,2}ACCESO_RECHAZO_HUELLA'{1,2}") -and
+        ($mig009Text -match "IF\s+NOT\s+EXISTS[\s\S]*?IX_AuditoriaOperaciones_RechazoHuella") -and
+        ($schemaText -match "IX_AuditoriaOperaciones_RechazoHuella[\s\S]*?WHERE\s+operacion\s*=\s*N'ACCESO_RECHAZO_HUELLA'") -and
+        ($asistenciaText -match 'private\s+void\s+RegistrarRechazoHuellaSeguro[\s\S]*?catch\s*\{\s*//[^}]*\}')
+    ) "Asistencia.cs guarda ACCESO_RECHAZO_HUELLA (ventana de 60 s, INSERT ... WHERE NOT EXISTS) solo para Vencido/SinPlan/PendienteInicio de socios identificados por huella, tras el commit y con catch que no altera la decisión"
+
+    Assert-Check "Core: el rechazo por huella se escribe en segundo plano, sin esperar, con conexión propia acotada a 3 s y misma identidad (#59)" (
+        ($asistenciaText -match 'internal\s+Action<Action>\s+PlanificadorRechazoHuella') -and
+        ($asistenciaText -match 'planificadorRechazoHuella\s*=\s*tarea\s*=>\s*Task\.Run\(\s*tarea\s*\)') -and
+        ($asistenciaText -match 'TimeoutRechazoHuellaSegundos\s*=\s*3\s*;') -and
+        ($asistenciaText -match 'tx\.Commit\(\)[\s\S]*?RegistrarRechazoHuellaSeguro\(\s*solicitud') -and
+        ($asistenciaText -match 'PlanificadorRechazoHuella\(\s*\(\)\s*=>\s*GuardarRechazoHuellaEnSegundoPlano\(\s*evento\s*\)\s*\)') -and
+        ($asistenciaText -match 'private\s+void\s+GuardarRechazoHuellaEnSegundoPlano[\s\S]*?AbrirConexionAcotada\(\s*TimeoutRechazoHuellaSegundos\s*\)[\s\S]*?InsertarRechazoHuellaSiNoHayReciente\(\s*conn\s*,\s*evento\s*,\s*VentanaRechazoHuellaSegundos\s*\)') -and
+        ($asistenciaText -match 'SqlConnectionStringBuilder[\s\S]*?ConnectTimeout\s*=\s*connectTimeoutSegundos[\s\S]*?alAbrirConexion\?\.Invoke\(\s*conn\s*\)') -and
+        (-not ($asistenciaText -match 'RegistrarRechazoHuellaSeguro\s*\(\s*conn')) -and
+        (-not ($asistenciaText -match 'PlanificadorRechazoHuella[^;]*\.(Wait|Result|GetAwaiter)')) -and
+        ($auditoriaConexionText -match 'CommandTimeout\s*=\s*3\s*;[\s\S]*?InsertarRechazoHuellaSiNoHayReciente|InsertarRechazoHuellaSiNoHayReciente[\s\S]*?CommandTimeout\s*=\s*3\s*;')
+    ) "RegistrarPorHuella lanza el guardado tras el commit y no lo espera; la escritura abre su conexión (ConnectTimeout y CommandTimeout de 3 s, alAbrirConexion) y conserva el INSERT deduplicado"
+
+    Assert-Check "Migración 009 (#59): sin conteo global de filas de auditoría, para no bloquear despliegues concurrentes" (
+        ($mig009Text.Length -gt 0) -and
+        (-not ($mig009Text -match '(?m)^[^-\r\n]*COUNT_BIG\s*\(')) -and
+        (-not ($mig009Text -match 'THROW\s+50109')) -and
+        ($mig009Text -match 'CREATE\s+NONCLUSTERED\s+INDEX\s+IX_AuditoriaOperaciones_RechazoHuella')
+    ) "009 solo crea el índice si falta (idempotente), sin COUNT_BIG antes/después"
+    Assert-Check "Rechazo por huella: AbrirConexionAcotada también acota ConnectTimeout = 0 (espera infinita) al tope de 3 s" (
+        ($asistenciaText -match 'builder\.ConnectTimeout\s*==\s*0\s*\|\|\s*builder\.ConnectTimeout\s*>\s*connectTimeoutSegundos')
+    ) "Una cadena con Connect Timeout=0 no deja la escritura en segundo plano esperando sin límite"
 
     Assert-Check "Core: sin caché de decisión (consulta SQL en cada acceso)" (
         -not ($asistenciaText -match 'static\s+(readonly\s+)?(Dictionary|ConcurrentDictionary|MemoryCache|List)<[^>]+>\s+_?\w+\s*(=|;)') -and
@@ -1281,9 +1325,18 @@ namespace Gym_System.Tests
             };
         }
 
+        // Repositorio de las pruebas SQL: el guardado del rechazo por huella (#59) corre en línea, así que al volver
+        // RegistrarPorHuella la fila ya existe y las comprobaciones son deterministas (sin esperas ni sondeos).
+        private static Asistencia_conexion CrearRepoRuntime(string runtimeCs, string impersonarUsuario)
+        {
+            Asistencia_conexion repo = new Asistencia_conexion(runtimeCs, CrearImpersonacion(impersonarUsuario));
+            repo.PlanificadorRechazoHuella = tarea => tarea();
+            return repo;
+        }
+
         private static ServicioAsistencia CrearServicioRuntime(string runtimeCs, string impersonarUsuario, TimeSpan ventana)
         {
-            return new ServicioAsistencia(new Asistencia_conexion(runtimeCs, CrearImpersonacion(impersonarUsuario)), ventana);
+            return new ServicioAsistencia(CrearRepoRuntime(runtimeCs, impersonarUsuario), ventana);
         }
 
         public static List<AsistenciaTestResultado> EjecutarPruebasSqlEnVivo(
@@ -1314,7 +1367,7 @@ namespace Gym_System.Tests
             // Puesto A: recepción con el login restringido (o EXECUTE AS USER sobre rl_GymAppRuntime en LocalDB).
             ServicioAsistencia puestoA = CrearServicioRuntime(runtimeCs, impersonarUsuario, TimeSpan.FromMinutes(5));
             // Carga de contingencia: exige ZonaHorariaGimnasio; se usa la zona que coincide con la hora local del servidor.
-            ServicioAsistencia puestoCont = new ServicioAsistencia(new Asistencia_conexion(runtimeCs, CrearImpersonacion(impersonarUsuario)), TimeSpan.FromMinutes(5), ZonaDelServidor(adminCs));
+            ServicioAsistencia puestoCont = new ServicioAsistencia(CrearRepoRuntime(runtimeCs, impersonarUsuario), TimeSpan.FromMinutes(5), ZonaDelServidor(adminCs));
 
             try
             {
@@ -1528,6 +1581,206 @@ namespace Gym_System.Tests
                         if (audit != 1) throw new Exception("No se auditó el intento manual denegado.");
                     });
 
+                    Ejecutar(resultados, "SQL: rechazo por huella de socio identificado se guarda una sola vez por socio y motivo dentro de la ventana (#59)", () =>
+                    {
+                        long id = IdSocio(adminCs, "Socio Rechazo Dedup");
+                        string filtro = "operacion = N'ACCESO_RECHAZO_HUELLA' AND entidadId = " + id + " AND motivo = N'Vencido'";
+                        if (Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE " + filtro + ";") != 0)
+                            throw new Exception("El socio de la prueba no debía tener rechazos previos.");
+                        if (Escalar(adminCs, "SELECT COUNT_BIG(*) FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.AuditoriaOperaciones') AND name = N'IX_AuditoriaOperaciones_RechazoHuella' AND has_filter = 1;") != 1)
+                            throw new Exception("Falta el índice filtrado IX_AuditoriaOperaciones_RechazoHuella (la migración 009 no se aplicó a la base de la prueba).");
+                        for (int i = 0; i < 3; i++)
+                        {
+                            ResultadoAcceso r = puestoA.RegistrarPorHuella(id);
+                            if (r.Decision.Estado != EstadoDecisionAcceso.Vencido || r.AsistenciaRegistrada)
+                                throw new Exception("La decisión cambió al guardar el rechazo: " + r.Decision.Estado);
+                        }
+                        long exactas = Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE " + filtro +
+                            " AND categoria = N'ACCESO' AND entidad = N'Socio' AND resultado = N'DENEGADO' AND operadorId = " + recepcionOperadorId +
+                            " AND operadorRol = N'recepcion' AND detalle LIKE N'%SocioId=" + id + ";%Decision=Vencido%NO_ADMITIDO%'" +
+                            " AND ABS(DATEDIFF(SECOND, fechaUtc, SYSUTCDATETIME())) < 120;");
+                        long total = Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE " + filtro + ";");
+                        if (total != 1 || exactas != 1)
+                            throw new Exception("Tres lecturas seguidas debían dejar 1 registro con socio, operador y hora del servidor (total=" + total + ", exactas=" + exactas + ").");
+
+                        // Fuera de la ventana vuelve a guardarse: se envejece el registro previo (solo en esta prueba, como admin).
+                        Ejecutar(adminCs, "UPDATE dbo.AuditoriaOperaciones SET fechaUtc = DATEADD(SECOND, -120, fechaUtc) WHERE " + filtro + ";");
+                        puestoA.RegistrarPorHuella(id);
+                        if (Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE " + filtro + ";") != 2)
+                            throw new Exception("Pasada la ventana debía guardarse un segundo rechazo.");
+
+                        // Un socio admitido o inexistente no genera este registro.
+                        long vigente = IdSocio(adminCs, "Socio Vigente");
+                        puestoA.RegistrarPorHuella(vigente);
+                        long inexistente = Escalar(adminCs, "SELECT ISNULL(MAX(id), 0) + 1000 FROM dbo.Miembros;");
+                        puestoA.RegistrarPorHuella(inexistente);
+                        if (Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'ACCESO_RECHAZO_HUELLA' AND entidadId IN (" + vigente + ", " + inexistente + ");") != 0)
+                            throw new Exception("Admitidos e inexistentes no deben guardarse como rechazo por huella.");
+
+                        // Un rechazo manual del socio vencido no cuenta como rechazo por huella.
+                        long manualVencido = IdSocio(adminCs, "Socio Manual Vencido");
+                        puestoA.RegistrarManual(manualVencido, "Lector sin respuesta en recepción");
+                        if (Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'ACCESO_RECHAZO_HUELLA' AND entidadId = " + manualVencido + ";") != 0)
+                            throw new Exception("Un rechazo manual no debe guardarse como rechazo por huella.");
+                    });
+
+                    Ejecutar(resultados, "SQL: el mismo socio con otro motivo dentro de la ventana deja otro registro y la repetición no añade un tercero (#59)", () =>
+                    {
+                        long id = IdSocio(adminCs, "Socio Rechazo Motivos");
+                        string baseFiltro = "operacion = N'ACCESO_RECHAZO_HUELLA' AND entidadId = " + id;
+                        try
+                        {
+                            puestoA.RegistrarPorHuella(id);                      // Vencido
+                            Ejecutar(adminCs, "UPDATE dbo.Miembros SET idMembresia = NULL, fechaInicio = NULL, fechaFin = NULL, estado = N'Sin Membresía' WHERE id = " + id + ";");
+                            ResultadoAcceso sinPlan = puestoA.RegistrarPorHuella(id);   // SinPlan, dentro de la misma ventana
+                            if (sinPlan.Decision.Estado != EstadoDecisionAcceso.SinPlan)
+                                throw new Exception("Se esperaba SinPlan tras quitar el plan: " + sinPlan.Decision.Estado);
+                            puestoA.RegistrarPorHuella(id);                      // repetición: sin tercer registro
+                            puestoA.RegistrarPorHuella(id);
+                            long vencido = Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE " + baseFiltro + " AND motivo = N'Vencido';");
+                            long sinPlanFilas = Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE " + baseFiltro + " AND motivo = N'SinPlan';");
+                            long total = Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE " + baseFiltro + ";");
+                            if (vencido != 1 || sinPlanFilas != 1 || total != 2)
+                                throw new Exception("Se esperaba 1 Vencido + 1 SinPlan (vencido=" + vencido + ", sinPlan=" + sinPlanFilas + ", total=" + total + ").");
+                        }
+                        finally
+                        {
+                            Ejecutar(adminCs, "UPDATE dbo.Miembros SET idMembresia = (SELECT TOP 1 id FROM dbo.Membresias WHERE nombre = N'Plan Mensual Base'), " +
+                                "fechaInicio = DATEADD(DAY, -40, CAST(SYSDATETIME() AS DATE)), fechaFin = DATEADD(DAY, -10, CAST(SYSDATETIME() AS DATE)), estado = N'Activo' WHERE id = " + id + ";");
+                        }
+                    });
+
+                    Ejecutar(resultados, "SQL: PendienteInicio se guarda; si guardar el rechazo falla (DENY INSERT) la decisión se mantiene y se intentó el insert (#59)", () =>
+                    {
+                        long futuro = IdSocio(adminCs, "Socio Rechazo Futuro");
+                        ResultadoAcceso f = puestoA.RegistrarPorHuella(futuro);
+                        if (f.Decision.Estado != EstadoDecisionAcceso.PendienteInicio || f.AsistenciaRegistrada)
+                            throw new Exception("Se esperaba PendienteInicio sin entrada: " + f.Decision.Estado);
+                        if (Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'ACCESO_RECHAZO_HUELLA' AND entidadId = " + futuro + " AND motivo = N'PendienteInicio' AND resultado = N'DENEGADO';") != 1)
+                            throw new Exception("El rechazo PendienteInicio no quedó guardado.");
+
+                        long id = IdSocio(adminCs, "Socio Rechazo Auditoria");
+                        string principal = string.IsNullOrWhiteSpace(impersonarUsuario) ? null : impersonarUsuario;
+                        if (principal == null)
+                        {
+                            using (SqlConnection c = new SqlConnection(runtimeCs))
+                            {
+                                c.Open();
+                                using (SqlCommand cmd = new SqlCommand("SELECT USER_NAME();", c)) principal = (string)cmd.ExecuteScalar();
+                            }
+                        }
+                        string q = "[" + principal.Replace("]", "]]") + "]";
+                        string cuenta = "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'ACCESO_RECHAZO_HUELLA' AND entidadId = " + id + ";";
+                        long antes = Escalar(adminCs, cuenta);
+                        Ejecutar(adminCs, "DENY INSERT ON dbo.AuditoriaOperaciones TO " + q + ";");
+                        try
+                        {
+                            ResultadoAcceso r = puestoA.RegistrarPorHuella(id);
+                            if (r.Decision.Estado != EstadoDecisionAcceso.Vencido || r.AsistenciaRegistrada)
+                                throw new Exception("Con la auditoría bloqueada la decisión debía mantenerse: " + r.Decision.Estado);
+                        }
+                        finally
+                        {
+                            Ejecutar(adminCs, "REVOKE INSERT ON dbo.AuditoriaOperaciones TO " + q + ";");
+                        }
+                        if (Escalar(adminCs, cuenta) != antes)
+                            throw new Exception("Con DENY INSERT no debía quedar ninguna fila nueva.");
+
+                        // Restablecido el permiso, la misma lectura sí guarda el rechazo: el intento anterior sí se hizo y falló.
+                        puestoA.RegistrarPorHuella(id);
+                        if (Escalar(adminCs, cuenta) != antes + 1)
+                            throw new Exception("Con el permiso restablecido el rechazo debía guardarse.");
+                    });
+
+                    Ejecutar(resultados, "SQL: el rechazo por huella no retrasa la decisión: con la escritura retenida el resultado ya volvió sin fila y, al soltarla, queda exactamente 1 (#59)", () =>
+                    {
+                        long id = IdSocio(adminCs, "Socio Rechazo Retenido");
+                        string cuenta = "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'ACCESO_RECHAZO_HUELLA' AND entidadId = " + id + " AND motivo = N'Vencido';";
+                        List<Action> retenidas = new List<Action>();
+                        Asistencia_conexion repoRetenido = CrearRepoRuntime(runtimeCs, impersonarUsuario);
+                        repoRetenido.PlanificadorRechazoHuella = tarea => retenidas.Add(tarea);   // encola sin ejecutar: la escritura queda retenida
+                        ServicioAsistencia retenido = new ServicioAsistencia(repoRetenido, TimeSpan.FromMinutes(5));
+
+                        ResultadoAcceso r = retenido.RegistrarPorHuella(id);
+                        if (r == null || r.Decision.Estado != EstadoDecisionAcceso.Vencido || r.AsistenciaRegistrada)
+                            throw new Exception("La decisión debía volver Vencido sin entrada aunque la escritura siga retenida.");
+                        if (retenidas.Count != 1)
+                            throw new Exception("Se esperaba una escritura de rechazo retenida, hay " + retenidas.Count);
+                        if (Escalar(adminCs, cuenta) != 0)
+                            throw new Exception("Con la escritura retenida aún no debía existir la fila: el resultado no espera a la auditoría.");
+
+                        // Segunda lectura mientras la primera sigue retenida (otro puesto): tampoco espera ni escribe todavía.
+                        ResultadoAcceso r2 = retenido.RegistrarPorHuella(id);
+                        if (r2.Decision.Estado != EstadoDecisionAcceso.Vencido || retenidas.Count != 2 || Escalar(adminCs, cuenta) != 0)
+                            throw new Exception("La segunda lectura debía volver con ambas escrituras retenidas y sin fila (retenidas=" + retenidas.Count + ").");
+
+                        foreach (Action tarea in retenidas) tarea();   // se sueltan las dos escrituras
+                        long filas = Escalar(adminCs, cuenta);
+                        if (filas != 1)
+                            throw new Exception("Al soltar las dos escrituras la deduplicación debía dejar 1 fila, hay " + filas);
+                    });
+
+                    Ejecutar(resultados, "SQL: con el planificador por defecto (Task.Run) la escritura se completa en segundo plano y un planificador que falla no altera la decisión (#59)", () =>
+                    {
+                        long id = IdSocio(adminCs, "Socio Rechazo Planificador");
+                        string cuenta = "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'ACCESO_RECHAZO_HUELLA' AND entidadId = " + id + " AND motivo = N'Vencido';";
+                        Asistencia_conexion repoTarea = CrearRepoRuntime(runtimeCs, impersonarUsuario);
+                        Task ultima = null;
+                        repoTarea.PlanificadorRechazoHuella = tarea => { ultima = Task.Run(tarea); };   // el mismo Task.Run del valor por defecto, pero se conserva para esperarlo
+                        ResultadoAcceso r = new ServicioAsistencia(repoTarea, TimeSpan.FromMinutes(5)).RegistrarPorHuella(id);
+                        if (r.Decision.Estado != EstadoDecisionAcceso.Vencido || r.AsistenciaRegistrada)
+                            throw new Exception("La decisión cambió con la escritura en segundo plano: " + r.Decision.Estado);
+                        if (ultima == null) throw new Exception("No se lanzó la escritura en segundo plano.");
+                        ultima.Wait();
+                        if (Escalar(adminCs, cuenta) != 1)
+                            throw new Exception("Terminada la tarea de fondo debía existir 1 fila.");
+
+                        long idFalla = IdSocio(adminCs, "Socio Rechazo Planificador Falla");
+                        Asistencia_conexion repoFalla = CrearRepoRuntime(runtimeCs, impersonarUsuario);
+                        repoFalla.PlanificadorRechazoHuella = tarea => { throw new InvalidOperationException("planificador roto"); };
+                        ResultadoAcceso rf = new ServicioAsistencia(repoFalla, TimeSpan.FromMinutes(5)).RegistrarPorHuella(idFalla);
+                        if (rf.Decision.Estado != EstadoDecisionAcceso.Vencido || rf.AsistenciaRegistrada)
+                            throw new Exception("Un planificador que falla no debía alterar la decisión: " + rf.Decision.Estado);
+                        if (Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'ACCESO_RECHAZO_HUELLA' AND entidadId = " + idFalla + ";") != 0)
+                            throw new Exception("Sin escritura lanzada no debía haber fila.");
+                    });
+
+                    Ejecutar(resultados, "SQL: 8 lecturas concurrentes por huella del mismo socio vencido, desde conexiones distintas, guardan exactamente 1 rechazo (#59)", () =>
+                    {
+                        long id = IdSocio(adminCs, "Socio Rechazo Concurrente");
+                        if (Escalar(adminCs, "SELECT COUNT_BIG(*) FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.AuditoriaOperaciones') AND name = N'IX_AuditoriaOperaciones_RechazoHuella' AND has_filter = 1;") != 1)
+                            throw new Exception("Falta el índice filtrado IX_AuditoriaOperaciones_RechazoHuella (la migración 009 no se aplicó a la base de la prueba).");
+                        const int hilos = 8;
+                        ResultadoAcceso[] res = new ResultadoAcceso[hilos];
+                        Exception[] errores = new Exception[hilos];
+                        using (Barrier barrera = new Barrier(hilos))
+                        {
+                            Thread[] ts = new Thread[hilos];
+                            for (int i = 0; i < hilos; i++)
+                            {
+                                int k = i;
+                                ts[k] = new Thread(() =>
+                                {
+                                    try
+                                    {
+                                        ServicioAsistencia puesto = CrearServicioRuntime(runtimeCs, impersonarUsuario, TimeSpan.FromMinutes(5));
+                                        barrera.SignalAndWait();
+                                        res[k] = puesto.RegistrarPorHuella(id);
+                                    }
+                                    catch (Exception ex) { errores[k] = ex; }
+                                });
+                                ts[k].Start();
+                            }
+                            foreach (Thread t in ts) t.Join();
+                        }
+                        Exception err = errores.FirstOrDefault(e => e != null);
+                        if (err != null) throw new Exception("Excepción concurrente: " + err.GetType().Name + ": " + err.Message);
+                        if (res.Any(x => x == null || x.Decision.Estado != EstadoDecisionAcceso.Vencido || x.AsistenciaRegistrada))
+                            throw new Exception("Alguna lectura concurrente no devolvió Vencido sin entrada.");
+                        long filas = Escalar(adminCs, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'ACCESO_RECHAZO_HUELLA' AND entidadId = " + id + " AND motivo = N'Vencido';");
+                        if (filas != 1) throw new Exception("Las lecturas concurrentes debían dejar 1 rechazo, hay " + filas);
+                    });
+
                     Ejecutar(resultados, "SQL: si la auditoría falla, la entrada manual se revierte completa y el resultado es DatosNoDisponibles", () =>
                     {
                         long id = IdSocio(adminCs, "Socio Atomicidad");
@@ -1592,7 +1845,7 @@ namespace Gym_System.Tests
 
                     TimeZoneInfo zona = manana ?? ayer;
                     EstadoDecisionAcceso esperado = manana != null ? EstadoDecisionAcceso.Vencido : EstadoDecisionAcceso.PendienteInicio;
-                    ServicioAsistencia conZona = new ServicioAsistencia(new Asistencia_conexion(runtimeCs, CrearImpersonacion(impersonarUsuario)), TimeSpan.FromMinutes(5), zona);
+                    ServicioAsistencia conZona = new ServicioAsistencia(CrearRepoRuntime(runtimeCs, impersonarUsuario), TimeSpan.FromMinutes(5), zona);
                     ResultadoAcceso rz = conZona.RegistrarPorHuella(id);
                     if (rz.Decision.Estado != esperado || rz.AsistenciaRegistrada)
                         throw new Exception("Con zona " + zona.Id + " se esperaba " + esperado + ", obtenido " + rz.Decision.Estado + " " + rz.Decision.Motivo);
@@ -3071,6 +3324,21 @@ INSERT INTO dbo.Visitas (nombre, fecha, precio) VALUES (N'Visitante Sintetico', 
                 Invoke-SqlBatches -Connection $adminConn -SqlScript $mig005Text
                 Invoke-SqlBatches -Connection $adminConn -SqlScript $mig006Text
                 Invoke-SqlBatches -Connection $adminConn -SqlScript $mig006Text
+                # 009 (#59): índice filtrado de rechazos por huella; idempotente. Las pruebas SQL de #59 corren con él aplicado.
+                Invoke-SqlBatches -Connection $adminConn -SqlScript $mig009Text
+                Invoke-SqlBatches -Connection $adminConn -SqlScript $mig009Text
+                $mig009Ok = ([int](Invoke-SqlScalar -Connection $adminConn -Sql "SELECT COUNT(*) FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.AuditoriaOperaciones') AND name = N'IX_AuditoriaOperaciones_RechazoHuella' AND has_filter = 1;") -eq 1)
+                Assert-Check "SQL (#59): la 009 aplicada dos veces deja un único índice filtrado IX_AuditoriaOperaciones_RechazoHuella" $mig009Ok "sys.indexes: una fila con has_filter = 1"
+                # Preservación de datos (la 009 ya no cuenta filas globalmente): se quita el índice filtrado (como administrador), se insertan
+                # filas marcadas SIN índice, se aplica la 009 y se comprueba que las filas siguen intactas y que el índice vuelve a existir.
+                [void](Invoke-SqlScalar -Connection $adminConn -Sql "IF EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.AuditoriaOperaciones') AND name = N'IX_AuditoriaOperaciones_RechazoHuella') DROP INDEX IX_AuditoriaOperaciones_RechazoHuella ON dbo.AuditoriaOperaciones; SELECT 1;")
+                $mig009SinIndice = ([int](Invoke-SqlScalar -Connection $adminConn -Sql "SELECT COUNT(*) FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.AuditoriaOperaciones') AND name = N'IX_AuditoriaOperaciones_RechazoHuella';") -eq 0)
+                Assert-Check "SQL (#59): antes de reaplicar la 009 el índice filtrado no existe (la prueba parte de una base sin índice)" $mig009SinIndice "sys.indexes sin IX_AuditoriaOperaciones_RechazoHuella"
+                [void](Invoke-SqlScalar -Connection $adminConn -Sql "INSERT INTO dbo.AuditoriaOperaciones (fechaUtc, operadorUsuario, operadorRol, categoria, operacion, entidad, entidadId, motivo, detalle, resultado, trimestre) VALUES (SYSUTCDATETIME(), N'sistema', N'sistema', N'ACCESO', N'ACCESO_RECHAZO_HUELLA', N'Socio', -59, N'Marcador009', N'SocioId=-59; Decision=Marcador009', N'DENEGADO', N'2026-Q1'), (SYSUTCDATETIME(), N'sistema', N'sistema', N'ACCESO', N'ACCESO_RECHAZO_HUELLA', N'Socio', -58, N'Marcador009b', N'SocioId=-58; Decision=Marcador009b', N'DENEGADO', N'2026-Q1'); SELECT 1;")
+                Invoke-SqlBatches -Connection $adminConn -SqlScript $mig009Text
+                $mig009Datos = ([int](Invoke-SqlScalar -Connection $adminConn -Sql "SELECT COUNT(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'ACCESO_RECHAZO_HUELLA' AND ((entidadId = -59 AND motivo = N'Marcador009' AND detalle = N'SocioId=-59; Decision=Marcador009') OR (entidadId = -58 AND motivo = N'Marcador009b' AND detalle = N'SocioId=-58; Decision=Marcador009b'));") -eq 2)
+                $mig009IndiceVuelve = ([int](Invoke-SqlScalar -Connection $adminConn -Sql "SELECT COUNT(*) FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.AuditoriaOperaciones') AND name = N'IX_AuditoriaOperaciones_RechazoHuella' AND has_filter = 1;") -eq 1)
+                Assert-Check "SQL (#59): aplicar la 009 sobre una tabla con filas y sin índice conserva las filas marcadas y crea el índice filtrado" ($mig009Datos -and $mig009IndiceVuelve) "dos filas marcadas intactas (entidadId -59 y -58) e índice con has_filter = 1"
                 # Reejecutar la 004 después de la 006 no debe devolver el procedimiento a la versión vulnerable.
                 Invoke-SqlBatches -Connection $adminConn -SqlScript $mig004Text
                 $mig006Ok = ([int](Invoke-SqlScalar -Connection $adminConn -Sql @"
@@ -3113,7 +3381,15 @@ INSERT INTO dbo.Miembros (nombre, estado, fechaRegistro, fechaInicio, fechaFin, 
     (N'Socio Identidad', N'Activo', '2026-01-01', DATEADD(DAY, -10, @Hoy), DATEADD(DAY, 20, @Hoy), @Plan),
     (N'Socio Orden Pagos', N'Sin Membresía', '2026-01-01', NULL, NULL, NULL),
     (N'Socio Pago Historial', N'Sin Membresía', '2026-01-01', NULL, NULL, NULL),
-    (N'Socio Autocommit', N'Activo', '2026-01-01', DATEADD(DAY, -10, @Hoy), DATEADD(DAY, 20, @Hoy), @Plan);
+    (N'Socio Autocommit', N'Activo', '2026-01-01', DATEADD(DAY, -10, @Hoy), DATEADD(DAY, 20, @Hoy), @Plan),
+    (N'Socio Rechazo Dedup', N'Activo', '2026-01-01', DATEADD(DAY, -40, @Hoy), DATEADD(DAY, -10, @Hoy), @Plan),
+    (N'Socio Rechazo Motivos', N'Activo', '2026-01-01', DATEADD(DAY, -40, @Hoy), DATEADD(DAY, -10, @Hoy), @Plan),
+    (N'Socio Rechazo Futuro', N'Activo', '2026-01-01', DATEADD(DAY, 2, @Hoy), DATEADD(DAY, 32, @Hoy), @Plan),
+    (N'Socio Rechazo Auditoria', N'Activo', '2026-01-01', DATEADD(DAY, -40, @Hoy), DATEADD(DAY, -10, @Hoy), @Plan),
+    (N'Socio Rechazo Concurrente', N'Activo', '2026-01-01', DATEADD(DAY, -40, @Hoy), DATEADD(DAY, -10, @Hoy), @Plan),
+    (N'Socio Rechazo Retenido', N'Activo', '2026-01-01', DATEADD(DAY, -40, @Hoy), DATEADD(DAY, -10, @Hoy), @Plan),
+    (N'Socio Rechazo Planificador', N'Activo', '2026-01-01', DATEADD(DAY, -40, @Hoy), DATEADD(DAY, -10, @Hoy), @Plan),
+    (N'Socio Rechazo Planificador Falla', N'Activo', '2026-01-01', DATEADD(DAY, -40, @Hoy), DATEADD(DAY, -10, @Hoy), @Plan);
 SELECT 1;
 "@)
 

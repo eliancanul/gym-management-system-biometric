@@ -397,6 +397,13 @@ CREATE INDEX IX_AuditoriaOperaciones_Trimestre_Categoria
     ON dbo.AuditoriaOperaciones (trimestre, categoria, fechaUtc DESC);
 GO
 
+-- Rechazos de acceso por huella (#59): deduplicación por socio y motivo sin bloquear el resto de la auditoría.
+CREATE NONCLUSTERED INDEX IX_AuditoriaOperaciones_RechazoHuella
+    ON dbo.AuditoriaOperaciones (entidadId, motivo, fechaUtc DESC)
+    INCLUDE (categoria)
+    WHERE operacion = N'ACCESO_RECHAZO_HUELLA';
+GO
+
 
 /*==========================================================
   TABLA: AuditoriaArchivoTrimestral (append-only: revisión trimestral sin borrado)

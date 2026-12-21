@@ -52,6 +52,95 @@ namespace Gym_System.Core
             }
         }
 
+        /// <summary>
+        /// Guarda un rechazo de acceso por huella (operación ACCESO_RECHAZO_HUELLA) solo si no existe ya otro del mismo socio
+        /// (entidadId) y motivo dentro de los últimos <paramref name="ventanaSegundos"/> (contados hasta evento.FechaUtc).
+        /// Un solo INSERT ... WHERE NOT EXISTS con UPDLOCK/HOLDLOCK: dos puestos que leen a la vez al mismo socio no duplican.
+        /// La operación y la categoría van como literales para que el optimizador use el índice filtrado
+        /// IX_AuditoriaOperaciones_RechazoHuella (migración 009) y el bloqueo quede en el rango de ese socio, no en la cola
+        /// caliente de toda la auditoría. Devuelve true si insertó. Append-only: no ejecuta UPDATE ni DELETE.
+        /// </summary>
+        internal static bool InsertarRechazoHuellaSiNoHayReciente(SqlConnection conn, EventoAuditoria evento, int ventanaSegundos)
+        {
+            if (conn == null)
+            {
+                throw new ArgumentNullException(nameof(conn));
+            }
+
+            if (evento == null)
+            {
+                throw new ArgumentNullException(nameof(evento));
+            }
+
+            if (ventanaSegundos <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(ventanaSegundos), "La ventana de deduplicación debe ser mayor que cero.");
+            }
+
+            if (!evento.EntidadId.HasValue)
+            {
+                throw new ArgumentException("El rechazo por huella requiere el id del socio (EntidadId).", nameof(evento));
+            }
+
+            if (string.IsNullOrWhiteSpace(evento.Motivo))
+            {
+                throw new ArgumentException("El rechazo por huella requiere un motivo.", nameof(evento));
+            }
+
+            if (!string.Equals(evento.Operacion, OperacionAuditoria.AccesoRechazoHuella, StringComparison.Ordinal)
+                || !string.Equals(evento.Categoria, CategoriaAuditoria.Acceso, StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Solo se admite la operación ACCESO_RECHAZO_HUELLA de la categoría ACCESO.", nameof(evento));
+            }
+
+            const string query = @"
+                INSERT INTO dbo.AuditoriaOperaciones
+                    (fechaUtc, operadorId, operadorUsuario, operadorRol, categoria, operacion, entidad, entidadId, motivo, detalle, resultado, trimestre)
+                SELECT @FechaUtc, @OperadorId, @OperadorUsuario, @OperadorRol, @Categoria, @Operacion, @Entidad, @EntidadId, @Motivo, @Detalle, @Resultado, @Trimestre
+                WHERE NOT EXISTS
+                (
+                    SELECT 1
+                    FROM dbo.AuditoriaOperaciones WITH (UPDLOCK, HOLDLOCK)
+                    WHERE operacion = N'ACCESO_RECHAZO_HUELLA'
+                      AND categoria = N'ACCESO'
+                      AND entidadId = @EntidadId
+                      AND motivo = @Motivo
+                      AND fechaUtc > DATEADD(SECOND, -@VentanaSegundos, @FechaUtc)
+                )";
+
+            using (SqlCommand cmd = new SqlCommand(query, conn))
+            {
+                cmd.CommandTimeout = 3;
+                AgregarParametrosEvento(cmd, evento);
+                cmd.Parameters.Add("@VentanaSegundos", SqlDbType.Int).Value = ventanaSegundos;
+
+                return cmd.ExecuteNonQuery() > 0;
+            }
+        }
+
+        // Enlace común de las 12 columnas de dbo.AuditoriaOperaciones (inserción normal y rechazo por huella deduplicado).
+        private static void AgregarParametrosEvento(SqlCommand cmd, EventoAuditoria evento)
+        {
+            cmd.Parameters.Add("@FechaUtc", SqlDbType.DateTime2).Value = evento.FechaUtc;
+            cmd.Parameters.Add("@OperadorId", SqlDbType.BigInt).Value =
+                evento.OperadorId.HasValue ? (object)evento.OperadorId.Value : DBNull.Value;
+            cmd.Parameters.Add("@OperadorUsuario", SqlDbType.NVarChar, 50).Value = evento.OperadorUsuario ?? "sistema";
+            cmd.Parameters.Add("@OperadorRol", SqlDbType.NVarChar, 20).Value = evento.OperadorRol ?? RolOperador.Sistema;
+            cmd.Parameters.Add("@Categoria", SqlDbType.NVarChar, 30).Value = evento.Categoria;
+            cmd.Parameters.Add("@Operacion", SqlDbType.NVarChar, 60).Value = evento.Operacion;
+            cmd.Parameters.Add("@Entidad", SqlDbType.NVarChar, 40).Value =
+                string.IsNullOrWhiteSpace(evento.Entidad) ? (object)DBNull.Value : evento.Entidad;
+            cmd.Parameters.Add("@EntidadId", SqlDbType.BigInt).Value =
+                evento.EntidadId.HasValue ? (object)evento.EntidadId.Value : DBNull.Value;
+            cmd.Parameters.Add("@Motivo", SqlDbType.NVarChar, AuditoriaSanitizador.MaxLongitudMotivo).Value =
+                string.IsNullOrWhiteSpace(evento.Motivo) ? (object)DBNull.Value : evento.Motivo;
+            cmd.Parameters.Add("@Detalle", SqlDbType.NVarChar, AuditoriaSanitizador.MaxLongitudDetalle).Value =
+                string.IsNullOrWhiteSpace(evento.Detalle) ? (object)DBNull.Value : evento.Detalle;
+            cmd.Parameters.Add("@Resultado", SqlDbType.NVarChar, 20).Value = evento.Resultado ?? ResultadoAuditoria.Exitoso;
+            cmd.Parameters.Add("@Trimestre", SqlDbType.Char, 7).Value =
+                string.IsNullOrWhiteSpace(evento.Trimestre) ? Auditoria.CalcularTrimestre(evento.FechaUtc) : evento.Trimestre;
+        }
+
         internal static long InsertarEnTransaccion(SqlConnection conn, SqlTransaction tx, EventoAuditoria evento)
         {
             if (conn == null)
@@ -109,24 +198,7 @@ namespace Gym_System.Core
 
             using (SqlCommand cmd = new SqlCommand(query, conn, tx))
             {
-                cmd.Parameters.Add("@FechaUtc", SqlDbType.DateTime2).Value = evento.FechaUtc;
-                cmd.Parameters.Add("@OperadorId", SqlDbType.BigInt).Value =
-                    evento.OperadorId.HasValue ? (object)evento.OperadorId.Value : DBNull.Value;
-                cmd.Parameters.Add("@OperadorUsuario", SqlDbType.NVarChar, 50).Value = evento.OperadorUsuario ?? "sistema";
-                cmd.Parameters.Add("@OperadorRol", SqlDbType.NVarChar, 20).Value = evento.OperadorRol ?? RolOperador.Sistema;
-                cmd.Parameters.Add("@Categoria", SqlDbType.NVarChar, 30).Value = evento.Categoria;
-                cmd.Parameters.Add("@Operacion", SqlDbType.NVarChar, 60).Value = evento.Operacion;
-                cmd.Parameters.Add("@Entidad", SqlDbType.NVarChar, 40).Value =
-                    string.IsNullOrWhiteSpace(evento.Entidad) ? (object)DBNull.Value : evento.Entidad;
-                cmd.Parameters.Add("@EntidadId", SqlDbType.BigInt).Value =
-                    evento.EntidadId.HasValue ? (object)evento.EntidadId.Value : DBNull.Value;
-                cmd.Parameters.Add("@Motivo", SqlDbType.NVarChar, AuditoriaSanitizador.MaxLongitudMotivo).Value =
-                    string.IsNullOrWhiteSpace(evento.Motivo) ? (object)DBNull.Value : evento.Motivo;
-                cmd.Parameters.Add("@Detalle", SqlDbType.NVarChar, AuditoriaSanitizador.MaxLongitudDetalle).Value =
-                    string.IsNullOrWhiteSpace(evento.Detalle) ? (object)DBNull.Value : evento.Detalle;
-                cmd.Parameters.Add("@Resultado", SqlDbType.NVarChar, 20).Value = evento.Resultado ?? ResultadoAuditoria.Exitoso;
-                cmd.Parameters.Add("@Trimestre", SqlDbType.Char, 7).Value =
-                    string.IsNullOrWhiteSpace(evento.Trimestre) ? Auditoria.CalcularTrimestre(evento.FechaUtc) : evento.Trimestre;
+                AgregarParametrosEvento(cmd, evento);
 
                 object inserted = cmd.ExecuteScalar();
                 return inserted != null && inserted != DBNull.Value ? Convert.ToInt64(inserted) : 0L;

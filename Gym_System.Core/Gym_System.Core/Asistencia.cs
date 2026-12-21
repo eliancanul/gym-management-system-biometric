@@ -5,6 +5,7 @@ using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Gym_System.Core
 {
@@ -584,11 +585,32 @@ namespace Gym_System.Core
     /// </summary>
     internal sealed class Asistencia_conexion : IRepositorioAsistencia
     {
+        /// <summary>
+        /// Ventana de deduplicación de rechazos por huella: el mismo socio con el mismo motivo (EstadoDecisionAcceso)
+        /// dentro de estos segundos deja un solo registro en dbo.AuditoriaOperaciones.
+        /// </summary>
+        internal const int VentanaRechazoHuellaSegundos = 60;
+
+        /// <summary>Tope de ConnectTimeout y de CommandTimeout (segundos) de la escritura en segundo plano del rechazo por huella.</summary>
+        internal const int TimeoutRechazoHuellaSegundos = 3;
+
         private const int MaxReintentosInterbloqueo = 3;
         private const int SqlErrorInterbloqueo = 1205;
 
         private readonly string connectionString;
         private readonly Action<SqlConnection> alAbrirConexion;
+        private Action<Action> planificadorRechazoHuella = tarea => Task.Run(tarea);
+
+        /// <summary>
+        /// Seam de pruebas: cómo se lanza la escritura del rechazo por huella. Por defecto va al grupo de hilos
+        /// (<c>Task.Run</c>) y <c>RegistrarPorHuella</c> no la espera. Una prueba puede retener la tarea para comprobar que
+        /// la decisión ya volvió sin fila, o ejecutarla en línea para esperar de forma determinista. Null restablece el valor por defecto.
+        /// </summary>
+        internal Action<Action> PlanificadorRechazoHuella
+        {
+            get { return planificadorRechazoHuella; }
+            set { planificadorRechazoHuella = value ?? (tarea => Task.Run(tarea)); }
+        }
 
         public Asistencia_conexion()
         {
@@ -654,6 +676,9 @@ namespace Gym_System.Core
                 conn.Open();
                 alAbrirConexion?.Invoke(conn);
 
+                ResultadoAcceso resultadoConfirmado = null;
+                DateTime ahoraUtcConfirmado = DateTime.UtcNow;
+
                 using (SqlTransaction tx = conn.BeginTransaction(IsolationLevel.ReadCommitted))
                 {
                     try
@@ -667,7 +692,8 @@ namespace Gym_System.Core
                             : RegistrarEnVivo(conn, tx, solicitud, datos, ahoraServidorLocal, ahoraUtc);
 
                         tx.Commit();
-                        return resultado;
+                        resultadoConfirmado = resultado;
+                        ahoraUtcConfirmado = ahoraUtc;
                     }
                     catch (SqlException ex) when (ex.Number == 50097 || ex.Number == 50078)
                     {
@@ -691,6 +717,110 @@ namespace Gym_System.Core
                         throw;
                     }
                 }
+
+                // La decisión ya está confirmada: el rechazo se lanza en segundo plano y no se espera, así que el panel
+                // recibe el resultado sin depender de SQL. La escritura abre su propia conexión (la actual se cierra al salir).
+                RegistrarRechazoHuellaSeguro(solicitud, resultadoConfirmado, ahoraUtcConfirmado);
+                return resultadoConfirmado;
+            }
+        }
+
+        /// <summary>
+        /// Lanza en segundo plano el guardado del rechazo de un socio IDENTIFICADO por huella (Vencido, SinPlan o
+        /// PendienteInicio). Se llama después del commit y no espera la escritura: la decisión ya está tomada y no depende
+        /// de este paso; cualquier fallo se ignora (mismo criterio que los helpers *Seguro de Auditoria).
+        /// No guarda los NoIdentificado, NoEncontrado ni fallos del lector: no llegan aquí con un socio identificado y rechazado.
+        /// </summary>
+        private void RegistrarRechazoHuellaSeguro(SolicitudAsistencia solicitud, ResultadoAcceso resultado, DateTime ahoraUtc)
+        {
+            try
+            {
+                if (solicitud == null || resultado == null || resultado.Decision == null
+                    || !string.Equals(solicitud.Origen, OrigenAsistencia.Huella, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                DecisionAcceso decision = resultado.Decision;
+                bool rechazoDeSocioIdentificado = !decision.PuedeAdmitir
+                    && (decision.Estado == EstadoDecisionAcceso.Vencido
+                        || decision.Estado == EstadoDecisionAcceso.SinPlan
+                        || decision.Estado == EstadoDecisionAcceso.PendienteInicio);
+                if (!rechazoDeSocioIdentificado)
+                {
+                    return;
+                }
+
+                EventoAuditoria evento = Auditoria.ConstruirEvento(
+                    CategoriaAuditoria.Acceso,
+                    OperacionAuditoria.AccesoRechazoHuella,
+                    entidad: "Socio",
+                    entidadId: solicitud.IdMiembro,
+                    motivo: decision.Estado.ToString(),
+                    detalle: "SocioId=" + solicitud.IdMiembro.ToString(CultureInfo.InvariantCulture) +
+                             "; Decision=" + decision.Estado +
+                             "; Resultado=NO_ADMITIDO",
+                    resultado: ResultadoAuditoria.Denegado,
+                    fechaUtc: DateTime.SpecifyKind(ahoraUtc, DateTimeKind.Utc),
+                    operadorExplicito: solicitud.Operador);
+
+                // El evento se construye aquí, en el hilo de la solicitud (operador de la sesión); la escritura no toca la UI.
+                PlanificadorRechazoHuella(() => GuardarRechazoHuellaEnSegundoPlano(evento));
+            }
+            catch
+            {
+                // La decisión de acceso ya está tomada y no depende de este registro: un fallo al lanzarlo se ignora.
+            }
+        }
+
+        /// <summary>
+        /// Escritura del rechazo con conexión propia (ConnectTimeout y CommandTimeout acotados a 3 s) y la misma identidad
+        /// (alAbrirConexion). Conserva la deduplicación entre puestos: un solo INSERT ... WHERE NOT EXISTS con UPDLOCK/HOLDLOCK.
+        /// Nunca lanza ni toca la UI: un fallo solo se registra en el rastro de depuración.
+        /// </summary>
+        private void GuardarRechazoHuellaEnSegundoPlano(EventoAuditoria evento)
+        {
+            try
+            {
+                using (SqlConnection conn = AbrirConexionAcotada(TimeoutRechazoHuellaSegundos))
+                {
+                    Auditoria_conexion.InsertarRechazoHuellaSiNoHayReciente(conn, evento, VentanaRechazoHuellaSegundos);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("Rechazo por huella no guardado: " + ex.GetType().Name);
+            }
+        }
+
+        private SqlConnection AbrirConexionAcotada(int connectTimeoutSegundos)
+        {
+            string cs = connectionString;
+            try
+            {
+                SqlConnectionStringBuilder builder = new SqlConnectionStringBuilder(connectionString);
+                if (builder.ConnectTimeout == 0 || builder.ConnectTimeout > connectTimeoutSegundos)
+                {
+                    builder.ConnectTimeout = connectTimeoutSegundos;
+                    cs = builder.ConnectionString;
+                }
+            }
+            catch
+            {
+                cs = connectionString;
+            }
+
+            SqlConnection conn = new SqlConnection(cs);
+            try
+            {
+                conn.Open();
+                alAbrirConexion?.Invoke(conn);
+                return conn;
+            }
+            catch
+            {
+                conn.Dispose();
+                throw;
             }
         }
 
