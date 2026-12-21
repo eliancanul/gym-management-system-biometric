@@ -227,7 +227,11 @@ namespace Sistema_Gimnasio
             }
             catch (AutorizacionException ex)
             {
-                _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                // Sin sesión, MainWindow ya encola el inicio de sesión con el motivo: no apilar un aviso modal encima.
+                if (SesionOperador.EstaAutenticado)
+                {
+                    _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             catch (Exception ex)
             {
@@ -299,7 +303,11 @@ namespace Sistema_Gimnasio
             }
             catch (AutorizacionException ex)
             {
-                _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                // Sin sesión, MainWindow ya encola el inicio de sesión con el motivo: no apilar un aviso modal encima.
+                if (SesionOperador.EstaAutenticado)
+                {
+                    _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             catch (Exception ex)
             {
@@ -398,7 +406,11 @@ namespace Sistema_Gimnasio
             {
                 _coordinador.RegistrarResultadoIncierto(referenciaPendiente, ex.Message, verificadoNoExiste: false);
                 ActualizarInterfazEstado();
-                _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                // Sin sesión, MainWindow ya encola el inicio de sesión con el motivo: no apilar un aviso modal encima.
+                if (SesionOperador.EstaAutenticado)
+                {
+                    _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             catch (Exception ex)
             {
@@ -517,7 +529,11 @@ namespace Sistema_Gimnasio
             catch (AutorizacionException ex)
             {
                 _coordinador.RegistrarResultadoIncierto(referenciaPendiente, ex.Message, verificadoNoExiste: false);
-                _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                // Sin sesión, MainWindow ya encola el inicio de sesión con el motivo: no apilar un aviso modal encima.
+                if (SesionOperador.EstaAutenticado)
+                {
+                    _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             catch (Exception ex)
             {
@@ -811,7 +827,11 @@ namespace Sistema_Gimnasio
             {
                 _coordinador.RegistrarRechazoLimpio(ex.Message);
                 ActualizarInterfazEstado();
-                _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                // Sin sesión, MainWindow ya encola el inicio de sesión con el motivo: no apilar un aviso modal encima.
+                if (SesionOperador.EstaAutenticado)
+                {
+                    _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             catch (ArgumentException ex)
             {
@@ -1081,7 +1101,11 @@ namespace Sistema_Gimnasio
             }
             catch (AutorizacionException ex)
             {
-                _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                // Sin sesión, MainWindow ya encola el inicio de sesión con el motivo: no apilar un aviso modal encima.
+                if (SesionOperador.EstaAutenticado)
+                {
+                    _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
         }
 
@@ -1101,7 +1125,11 @@ namespace Sistema_Gimnasio
             }
             catch (AutorizacionException ex)
             {
-                _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                // Sin sesión, MainWindow ya encola el inicio de sesión con el motivo: no apilar un aviso modal encima.
+                if (SesionOperador.EstaAutenticado)
+                {
+                    _mostrarMensaje(ex.Message, "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             catch (Exception ex)
             {
