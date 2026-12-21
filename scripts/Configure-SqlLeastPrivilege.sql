@@ -25,6 +25,8 @@
  - dbo.ReferenciasCobroEmitidas (migración 007) es append-only: SELECT/INSERT y DENY UPDATE, DELETE.
  - dbo.SesionesOperador (migración 006): sin acceso directo; solo EXECUTE de los procedimientos de sesión y operadores.
    dbo.ConfiguracionGimnasio: solo SELECT (la zona horaria y la reparación de 004 son solo DBA).
+ - dbo.AuditoriaLoginRechazado (migración 008): sin acceso directo (cuenta real de los logins rechazados, solo DBA);
+   DENY EXECUTE sobre dbo.usp_SesionOperador_ValidarEnTransaccion (solo la invocan los procedimientos de la app).
  - Retira db_owner / db_datawriter genéricos si el usuario los tenía y deniega DDL.
  - La cuenta Windows del puesto de recepción NO debe recibir login directo a SQL
    en producción; solo la aplicación usa este login SQL dedicado (ver Docs/OPERADORES_SEGURIDAD.md).
@@ -174,6 +176,16 @@ BEGIN TRY
             DENY EXECUTE ON dbo.usp_Configuracion_FijarZonaHoraria TO [rl_GymAppRuntime];
             DENY EXECUTE ON dbo.usp_Asistencia_RepararFechaRegistroUtc TO [rl_GymAppRuntime];
         ';
+    END;
+
+    -- Migración 008 (#47): detalle forense de logins rechazados solo para el DBA; validación de sesión solo interna.
+    IF OBJECT_ID(N'dbo.AuditoriaLoginRechazado', N'U') IS NOT NULL
+    BEGIN
+        EXEC sp_executesql N'DENY SELECT, INSERT, UPDATE, DELETE ON dbo.AuditoriaLoginRechazado TO [rl_GymAppRuntime];';
+    END;
+    IF OBJECT_ID(N'dbo.usp_SesionOperador_ValidarEnTransaccion', N'P') IS NOT NULL
+    BEGIN
+        EXEC sp_executesql N'DENY EXECUTE ON dbo.usp_SesionOperador_ValidarEnTransaccion TO [rl_GymAppRuntime];';
     END;
 
     -- dbo.Operadores: prohibida toda lectura directa (usuarios, roles, estados y credenciales) y toda escritura directa.

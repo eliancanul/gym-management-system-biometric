@@ -248,6 +248,8 @@ BEGIN
 END';
 
     -- 4. Parámetros de derivación (sal, iteraciones, algoritmo) sin exponer jamás claveHash
+    -- Si la 008 ya se aplicó, su versión (validación de la sesión dentro de la transacción) se conserva: reejecutar la 006 no la degrada.
+    IF OBJECT_ID(N'dbo.usp_SesionOperador_ValidarEnTransaccion', N'P') IS NULL
     EXEC sp_executesql N'CREATE OR ALTER PROCEDURE dbo.usp_Operador_ObtenerParametrosClave
     @Usuario NVARCHAR(50),
     @ClaveSal NVARCHAR(128) OUTPUT,
@@ -291,6 +293,8 @@ BEGIN
 END';
 
     -- 5. Abrir, renovar y cerrar sesiones (únicas vías del rol de la app sobre dbo.SesionesOperador)
+    -- Si la 008 ya se aplicó, su versión (validación de la sesión dentro de la transacción) se conserva: reejecutar la 006 no la degrada.
+    IF OBJECT_ID(N'dbo.usp_SesionOperador_ValidarEnTransaccion', N'P') IS NULL
     EXEC sp_executesql N'CREATE OR ALTER PROCEDURE dbo.usp_SesionOperador_Abrir
     @Usuario NVARCHAR(50),
     @ClaveHash NVARCHAR(256),
@@ -587,6 +591,8 @@ BEGIN
 END';
 
     -- 6. Gestión de cuentas de operador por procedimiento (exigen sesión admin válida y auditan en la misma transacción)
+    -- Si la 008 ya se aplicó, su versión (validación de la sesión dentro de la transacción) se conserva: reejecutar la 006 no la degrada.
+    IF OBJECT_ID(N'dbo.usp_SesionOperador_ValidarEnTransaccion', N'P') IS NULL
     EXEC sp_executesql N'CREATE OR ALTER PROCEDURE dbo.usp_Operador_Crear
     @TokenSesion VARBINARY(32),
     @Usuario NVARCHAR(50),
@@ -718,6 +724,8 @@ BEGIN
     END CATCH;
 END';
 
+    -- Si la 008 ya se aplicó, su versión (validación de la sesión dentro de la transacción) se conserva: reejecutar la 006 no la degrada.
+    IF OBJECT_ID(N'dbo.usp_SesionOperador_ValidarEnTransaccion', N'P') IS NULL
     EXEC sp_executesql N'CREATE OR ALTER PROCEDURE dbo.usp_Operador_ActualizarPerfil
     @TokenSesion VARBINARY(32),
     @OperadorId BIGINT,
@@ -841,6 +849,8 @@ BEGIN
     END CATCH;
 END';
 
+    -- Si la 008 ya se aplicó, su versión (validación de la sesión dentro de la transacción) se conserva: reejecutar la 006 no la degrada.
+    IF OBJECT_ID(N'dbo.usp_SesionOperador_ValidarEnTransaccion', N'P') IS NULL
     EXEC sp_executesql N'CREATE OR ALTER PROCEDURE dbo.usp_Operador_RestablecerClave
     @TokenSesion VARBINARY(32),
     @OperadorId BIGINT,
@@ -951,6 +961,8 @@ BEGIN
     END CATCH;
 END';
 
+    -- Si la 008 ya se aplicó, su versión (validación de la sesión dentro de la transacción) se conserva: reejecutar la 006 no la degrada.
+    IF OBJECT_ID(N'dbo.usp_SesionOperador_ValidarEnTransaccion', N'P') IS NULL
     EXEC sp_executesql N'CREATE OR ALTER PROCEDURE dbo.usp_Operador_CambiarClavePropia
     @TokenSesion VARBINARY(32),
     @ClaveHashActual NVARCHAR(256),
@@ -1059,6 +1071,8 @@ BEGIN
 END';
 
     -- 7. Carga de contingencia: transacción propia, identidad por sesión (deslizante) y hora local derivada en el servidor
+    -- Si la 008 ya se aplicó, su versión (validación de la sesión dentro de la transacción) se conserva: reejecutar la 006 no la degrada.
+    IF OBJECT_ID(N'dbo.usp_SesionOperador_ValidarEnTransaccion', N'P') IS NULL
     EXEC sp_executesql N'CREATE OR ALTER PROCEDURE dbo.usp_Asistencia_RegistrarContingencia
     @TokenSesion VARBINARY(32),
     @IdMiembro BIGINT,
