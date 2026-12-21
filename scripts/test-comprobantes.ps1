@@ -2174,6 +2174,11 @@ namespace Gym_System.Tests
                         AssertLanza<ConflictoReferenciaOperacionException>(() =>
                             miembrosRuntime.AnularReferenciaPendiente(idSocioBajaB, refBajaA, "Auditoría ERROR no otorga titularidad"));
 
+                        // #35: ese evento ERROR contradice la auditoría del pago de A, así que tampoco A puede probar ya
+                        // la titularidad por auditoría: falla cerrado sin anular ni mostrar el comprobante.
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.AnularReferenciaPendiente(idSocioBajaA, refBajaA, "Auditoría contradictoria (ERROR) sobre el pago de A"));
+
                         // 5) Auditoría EXITOSO contradictoria sobre pagoA2 -> fail-closed para ambos
                         using (SqlConnection conn = new SqlConnection(adminConnectionString))
                         {
