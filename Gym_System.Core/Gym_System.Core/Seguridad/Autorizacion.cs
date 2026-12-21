@@ -216,7 +216,7 @@ namespace Gym_System.Core
         private static void BloquearSesionYLanzar(OperadorAutenticado actual, PermisoOperacion permiso)
         {
             string motivoFin = SesionOperador.MotivoFinSesion;
-            Auditoria.RegistrarBloqueoInactividadSeguro(actual);
+            Auditoria.RegistrarBloqueoInactividadSeguro(actual, motivoFin);
             SesionOperador.Cerrar();
 
             throw new AutorizacionException(
