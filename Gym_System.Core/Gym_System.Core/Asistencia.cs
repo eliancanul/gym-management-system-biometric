@@ -1411,7 +1411,7 @@ namespace Gym_System.Core
 
             OperadorAutenticado operador;
             ResultadoAcceso noDisponible;
-            if (!TryExigir(PermisoOperacion.OperarAcceso, "Registrar acceso por huella", idMiembro, OrigenAsistencia.Huella, out operador, out noDisponible))
+            if (!TryExigir(PermisoOperacion.OperarAcceso, "Registrar acceso por huella", idMiembro, OrigenAsistencia.Huella, out operador, out noDisponible, false))
             {
                 return noDisponible;
             }
@@ -1617,13 +1617,17 @@ namespace Gym_System.Core
             long idMiembro,
             string origen,
             out OperadorAutenticado operador,
-            out ResultadoAcceso noDisponible)
+            out ResultadoAcceso noDisponible,
+            bool renovarSesion = true)
         {
             operador = null;
             noDisponible = null;
             try
             {
-                operador = Autorizacion.Exigir(permiso, contexto);
+                // La lectura del lector es automática: valida sesión y permiso sin contar como actividad del operador.
+                operador = renovarSesion
+                    ? Autorizacion.Exigir(permiso, contexto)
+                    : Autorizacion.ValidarSinRenovar(permiso, contexto);
                 return true;
             }
             catch (AutorizacionException)
