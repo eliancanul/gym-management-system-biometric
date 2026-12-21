@@ -20,7 +20,9 @@
    como DBA mediante scripts/Initialize-FirstAdmin.ps1.
  - dbo.Asistencias (migración 004) es append-only: SELECT/INSERT y DENY UPDATE, DELETE.
  - dbo.Pagos (incluye medio de pago y comprobante interno de migración 005) es append-only: SELECT/INSERT y DENY UPDATE, DELETE.
- - dbo.ReferenciasCobroAnuladas (migración 005) es append-only: SELECT/INSERT y DENY UPDATE, DELETE.
+ - dbo.ReferenciasCobroAnuladas (migración 005) es append-only: SELECT/INSERT y DENY UPDATE, DELETE;
+   su INSERT directo queda acotado en servidor por FK_ReferenciaAnulada_Emision (migración 007).
+ - dbo.ReferenciasCobroEmitidas (migración 007) es append-only: SELECT/INSERT y DENY UPDATE, DELETE.
  - dbo.SesionesOperador (migración 006): sin acceso directo; solo EXECUTE de los procedimientos de sesión y operadores.
    dbo.ConfiguracionGimnasio: solo SELECT (la zona horaria y la reparación de 004 son solo DBA).
  - Retira db_owner / db_datawriter genéricos si el usuario los tenía y deniega DDL.
@@ -114,6 +116,13 @@ BEGIN TRY
     BEGIN
         EXEC sp_executesql N'GRANT SELECT, INSERT ON dbo.ReferenciasCobroAnuladas TO [rl_GymAppRuntime];
             DENY UPDATE, DELETE ON dbo.ReferenciasCobroAnuladas TO [rl_GymAppRuntime];';
+    END;
+
+    -- Referencias de cobro emitidas / titularidad (migración 007): append-only
+    IF OBJECT_ID(N'dbo.ReferenciasCobroEmitidas', N'U') IS NOT NULL
+    BEGIN
+        EXEC sp_executesql N'GRANT SELECT, INSERT ON dbo.ReferenciasCobroEmitidas TO [rl_GymAppRuntime];
+            DENY UPDATE, DELETE ON dbo.ReferenciasCobroEmitidas TO [rl_GymAppRuntime];';
     END;
 
     GRANT SELECT, INSERT ON dbo.Visitas TO [rl_GymAppRuntime];

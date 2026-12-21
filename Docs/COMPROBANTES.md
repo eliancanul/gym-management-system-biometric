@@ -57,13 +57,15 @@ Columnas añadidas a `dbo.Pagos`:
 
 La migración crea además `dbo.ReferenciasCobroAnuladas` (append-only, `UX_ReferenciasCobroAnuladas_Referencia` única y `FK_ReferenciaAnulada_Operador`) para la anulación definitiva de referencias pendientes.
 
+- **Titularidad de referencias pendientes (migración 007):** ejecutar [database/migrations/007_anulacion_titularidad.sql](../database/migrations/007_anulacion_titularidad.sql) tras la migración 005. Crea `dbo.ReferenciasCobroEmitidas` (append-only, `UX_ReferenciasCobroEmitidas_Referencia` única y `IdMiembro > 0`) para vincular cada referencia al socio titular antes del intento de cobro e impedir anulaciones cruzadas por otro socio. La titularidad se exige también en el servidor: `FK_ReferenciaAnulada_Emision` (`ReferenciaOperacion`, `IdMiembro`) → `UX_ReferenciasCobroEmitidas_ReferenciaMiembro` y `CK_ReferenciasCobroAnuladas_IdMiembroAlta` hacen que un `INSERT` directo de `rl_GymAppRuntime` que atribuya a un socio la referencia emitida a otro (o una referencia no emitida, o sin socio) falle con el error 547. Las anulaciones creadas por la 005 antes de la 007 reciben su emisión con el mismo socio y operador (la referencia ya está anulada, así que no habilita nada nuevo); las históricas que no pueden vincularse (sin socio o en conflicto con la emisión de otro socio) quedan exentas creando la restricción `WITH NOCHECK`, que sigue validando todo `INSERT` nuevo. Sin la 007 aplicada (actualización parcial), anular un cobro pendiente falla con `EsquemaIncompletoException` y no escribe nada.
+
 ---
 
 ## 3. Permisos SQL y de Operadores
 
-- **Rol SQL `rl_GymAppRuntime`** ([scripts/Configure-SqlLeastPrivilege.sql](../scripts/Configure-SqlLeastPrivilege.sql)): mantiene `GRANT SELECT, INSERT ON dbo.Pagos` y `DENY UPDATE, DELETE ON dbo.Pagos`. Los comprobantes no pueden editarse ni borrarse desde la aplicación. `dbo.ReferenciasCobroAnuladas` es igualmente append-only (`GRANT SELECT, INSERT`, `DENY UPDATE, DELETE`).
+- **Rol SQL `rl_GymAppRuntime`** ([scripts/Configure-SqlLeastPrivilege.sql](../scripts/Configure-SqlLeastPrivilege.sql)): mantiene `GRANT SELECT, INSERT ON dbo.Pagos` y `DENY UPDATE, DELETE ON dbo.Pagos`. Los comprobantes no pueden editarse ni borrarse desde la aplicación. `dbo.ReferenciasCobroAnuladas` y `dbo.ReferenciasCobroEmitidas` son igualmente append-only (`GRANT SELECT, INSERT`, `DENY UPDATE, DELETE`).
 - **Permisos Core:**
-  - `PrepararResumenCobro`, `RegistrarPago`, `RegistrarPagoIdempotente`, `ObtenerPagoPorReferencia`, `ObtenerComprobantesPorMiembro`, `ObtenerComprobantePorPagoId`, `ObtenerComprobantePorReferencia`, `ObtenerComprobantePorFolio` y `AnularReferenciaPendiente` exigen `PermisoOperacion.CobrarPlan` (`recepcion` y `admin`).
+  - `PrepararResumenCobro`, `RegistrarReferenciaPendiente`, `RegistrarPago`, `RegistrarPagoIdempotente`, `ObtenerPagoPorReferencia`, `ObtenerComprobantesPorMiembro`, `ObtenerComprobantePorPagoId`, `ObtenerComprobantePorReferencia`, `ObtenerComprobantePorFolio` y `AnularReferenciaPendiente` exigen `PermisoOperacion.CobrarPlan` (`recepcion` y `admin`).
   - `ObtenerPagosPorMiembro` (historial financiero general) permanece reservado a `admin` (`PermisoOperacion.VerReportesIngresos`).
 
 ---

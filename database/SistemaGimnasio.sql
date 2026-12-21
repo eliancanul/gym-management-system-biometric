@@ -334,9 +334,51 @@ CREATE TABLE dbo.ReferenciasCobroAnuladas
     CONSTRAINT CK_ReferenciasCobroAnuladas_Referencia CHECK (LEN(LTRIM(RTRIM(ReferenciaOperacion))) > 0),
     CONSTRAINT CK_ReferenciasCobroAnuladas_Motivo CHECK (LEN(LTRIM(RTRIM(Motivo))) >= 3),
     CONSTRAINT CK_ReferenciasCobroAnuladas_Operador CHECK (LEN(LTRIM(RTRIM(OperadorUsuario))) > 0),
+    -- Migración 007: toda anulación nueva identifica a su socio (y se vincula a su emisión con FK_ReferenciaAnulada_Emision)
+    CONSTRAINT CK_ReferenciasCobroAnuladas_IdMiembroAlta CHECK (IdMiembro IS NOT NULL AND IdMiembro > 0),
     CONSTRAINT FK_ReferenciaAnulada_Operador FOREIGN KEY (OperadorId)
         REFERENCES dbo.Operadores(id) ON DELETE NO ACTION
 );
+GO
+
+
+/*==========================================================
+  TABLA: ReferenciasCobroEmitidas (migración 007, append-only)
+  - Vincula cada referencia de cobro pendiente a su socio titular
+    en el servidor antes del intento de cobro, impidiendo que otro
+    socio anule o se apropie de la referencia.
+==========================================================*/
+
+CREATE TABLE dbo.ReferenciasCobroEmitidas
+(
+    id BIGINT IDENTITY(1,1) NOT NULL
+        CONSTRAINT PK_ReferenciasCobroEmitidas PRIMARY KEY,
+    ReferenciaOperacion NVARCHAR(64) NOT NULL,
+    IdMiembro BIGINT NOT NULL,
+    OperadorId BIGINT NOT NULL,
+    OperadorUsuario NVARCHAR(50) NOT NULL,
+    FechaEmisionUtc DATETIME2(0) NOT NULL
+        CONSTRAINT DF_ReferenciasCobroEmitidas_FechaUtc DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT UX_ReferenciasCobroEmitidas_Referencia UNIQUE (ReferenciaOperacion),
+    CONSTRAINT UX_ReferenciasCobroEmitidas_ReferenciaMiembro UNIQUE (ReferenciaOperacion, IdMiembro),
+    CONSTRAINT CK_ReferenciasCobroEmitidas_Referencia CHECK (LEN(LTRIM(RTRIM(ReferenciaOperacion))) > 0),
+    CONSTRAINT CK_ReferenciasCobroEmitidas_IdMiembro CHECK (IdMiembro > 0),
+    CONSTRAINT CK_ReferenciasCobroEmitidas_Operador CHECK (LEN(LTRIM(RTRIM(OperadorUsuario))) > 0),
+    CONSTRAINT FK_ReferenciaEmitida_Operador FOREIGN KEY (OperadorId)
+        REFERENCES dbo.Operadores(id) ON DELETE NO ACTION
+);
+GO
+
+CREATE NONCLUSTERED INDEX IX_ReferenciasCobroEmitidas_IdMiembro
+    ON dbo.ReferenciasCobroEmitidas (IdMiembro, FechaEmisionUtc DESC, id DESC);
+GO
+
+-- Titularidad en servidor (migración 007): una anulación solo puede registrarse para la referencia
+-- emitida a ese mismo socio; un INSERT directo que atribuya a B la referencia de A falla con 547.
+ALTER TABLE dbo.ReferenciasCobroAnuladas WITH CHECK
+    ADD CONSTRAINT FK_ReferenciaAnulada_Emision FOREIGN KEY (ReferenciaOperacion, IdMiembro)
+        REFERENCES dbo.ReferenciasCobroEmitidas (ReferenciaOperacion, IdMiembro)
+        ON DELETE NO ACTION ON UPDATE NO ACTION;
 GO
 
 
