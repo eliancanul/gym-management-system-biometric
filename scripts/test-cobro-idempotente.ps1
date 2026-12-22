@@ -276,7 +276,9 @@ try {
 
     Assert-Check "RegistrarPagoIdempotente no acepta pagos con IdMiembro NULL sin verificar el socio original en la auditoría COBRO_PLAN" (
         ($miembrosConnText -match '!miembroExiste\s*&&\s*SocioOriginalVerificadoPorAuditoria\s*\(') -and
-        ($miembrosConnText -match 'SocioId=\{0\};%') -and
+        ($miembrosConnText -match 'CobroAuditoriaTitularidad\.EsTitularVerificado\s*\(\s*eventos\s*,\s*idMiembroSolicitado\s*,\s*referenciaPago\s*\)') -and
+        ($miembrosConnText -match '"SocioId=\{0\};"') -and
+        (-not ($miembrosConnText -match "AND\s+resultado\s*=\s*N'EXITOSO'")) -and
         (-not ($miembrosConnText -match ':\s*!miembroExiste\s*;'))
     ) "Un pago huérfano sólo se devuelve como reintento si la auditoría inmutable prueba que pertenecía al socio solicitado"
 
@@ -479,6 +481,56 @@ namespace Gym_System.Tests
                     if (!legado.VinculacionDesconocida || !baja.VinculacionDesconocida || nuevo.VinculacionDesconocida ||
                         !recLegado.VinculacionDesconocida || !recBaja.VinculacionDesconocida || recBaja.NombreMiembro != "Socio Baja")
                         throw new Exception("VinculacionDesconocida o NombreSocioHistorico no coinciden con lo esperado.");
+                });
+
+                // 4b. #35: la auditoría COBRO_PLAN de un pago huérfano solo prueba titularidad con un único evento
+                // EXITOSO del mismo socio y la misma referencia; cualquier contradicción falla cerrada.
+                Ejecutar(resultados, "CobroAuditoriaTitularidad exige un único COBRO_PLAN EXITOSO del socio y la referencia, y falla cerrada ante contradicciones", () =>
+                {
+                    const string refPago = "3f2c8a2e-6d1b-4c1e-9a77-0b5e1d2c3a4f";
+                    string detalleA = "SocioId=7; PlanId=2; Plan=Quincenal; Monto=250.00 MXN; Fecha=2026-07-05; Ref=" + refPago + "; MedioPago=Efectivo; Folio=COMP-000001";
+                    string detalleSinComprobante = "SocioId=7; PlanId=2; Plan=Quincenal; Monto=250.00 MXN; Fecha=2026-07-05; Ref=" + refPago;
+                    Func<string, string, EventoCobroPlanAuditado> ev = (r, d) => new EventoCobroPlanAuditado(r, d);
+                    Func<long, string, EventoCobroPlanAuditado[], bool> verifica = (socio, referencia, eventos) =>
+                        CobroAuditoriaTitularidad.EsTitularVerificado(eventos, socio, referencia);
+
+                    // Caso legítimo (con y sin sufijo de comprobante 005).
+                    if (!verifica(7, refPago, new[] { ev("EXITOSO", detalleA) }))
+                        throw new Exception("El evento único EXITOSO del socio y la referencia no se aceptó.");
+                    if (!verifica(7, refPago, new[] { ev("EXITOSO", detalleSinComprobante) }))
+                        throw new Exception("El evento único EXITOSO sin sufijo de comprobante no se aceptó.");
+
+                    // Sin eventos, socio distinto (incluido prefijo numérico: 7 frente a 71) o referencia distinta.
+                    if (verifica(7, refPago, new EventoCobroPlanAuditado[0]))
+                        throw new Exception("Sin auditoría no debe otorgarse titularidad.");
+                    if (verifica(8, refPago, new[] { ev("EXITOSO", detalleA) }))
+                        throw new Exception("Otro socio no debe recibir la titularidad.");
+                    if (verifica(7, refPago, new[] { ev("EXITOSO", detalleA.Replace("SocioId=7;", "SocioId=71;")) }))
+                        throw new Exception("SocioId=71 no debe coincidir con el socio 7.");
+                    if (verifica(7, "otra-ref", new[] { ev("EXITOSO", detalleA) }))
+                        throw new Exception("Un evento de otra referencia no debe probar la titularidad.");
+                    if (verifica(7, refPago.Substring(0, 20), new[] { ev("EXITOSO", detalleA) }))
+                        throw new Exception("Un prefijo de la referencia no debe coincidir con la referencia completa.");
+                    if (verifica(7, refPago, new[] { ev("EXITOSO", "Ref=" + refPago + "; SocioId=7; Plan=X") }))
+                        throw new Exception("El socio debe ir al inicio del detalle, como lo escribe la aplicación.");
+
+                    // Resultados distintos de EXITOSO y contradicciones (#35).
+                    if (verifica(7, refPago, new[] { ev("ERROR", detalleA) }))
+                        throw new Exception("Un evento ERROR no debe probar la titularidad.");
+                    if (verifica(7, refPago, new[] { ev("DENEGADO", detalleA) }))
+                        throw new Exception("Un evento DENEGADO no debe probar la titularidad.");
+                    if (verifica(7, refPago, new[] { ev("EXITOSO", detalleA), ev("ERROR", detalleA) }))
+                        throw new Exception("EXITOSO más ERROR del mismo pago es contradictorio y debe fallar cerrado.");
+                    if (verifica(7, refPago, new[] { ev("EXITOSO", detalleA), ev("EXITOSO", detalleA) }))
+                        throw new Exception("Dos eventos EXITOSO del mismo pago deben fallar cerrado.");
+                    if (verifica(7, refPago, new[] { ev("EXITOSO", detalleA), ev("EXITOSO", detalleA.Replace("SocioId=7;", "SocioId=8;")) }))
+                        throw new Exception("Eventos EXITOSO de socios distintos deben fallar cerrado.");
+
+                    // Entradas inválidas.
+                    if (verifica(7, refPago, null) || verifica(7, null, new[] { ev("EXITOSO", detalleA) }) ||
+                        verifica(0, refPago, new[] { ev("EXITOSO", detalleA) }) || verifica(7, refPago, new[] { ev("EXITOSO", null) }) ||
+                        verifica(7, refPago, new EventoCobroPlanAuditado[] { null }))
+                        throw new Exception("Entradas nulas o inválidas deben fallar cerradas.");
                 });
 
                 // 5. Autorización fail-closed sin sesión activa antes de tocar SQL
@@ -841,6 +893,33 @@ namespace Gym_System.Tests
                         if (!reintentoA.Exitoso || !reintentoA.FueReintentoIdempotente || reintentoA.IdPago != pagoA.IdPago ||
                             reintentoA.Pago.NombreSocioHistorico != "Socio Baja Cruzada A")
                             throw new Exception("El socio A dado de baja no recuperó su propio pago como reintento idempotente.");
+
+                        // #35: un evento COBRO_PLAN contradictorio (ERROR) sobre el pago de A, aunque nombre al propio A,
+                        // invalida la prueba por auditoría: el reintento falla cerrado sin devolver ni duplicar el pago.
+                        using (SqlConnection conn = new SqlConnection(adminConnectionString))
+                        {
+                            conn.Open();
+                            using (SqlCommand cmdContradiccion = new SqlCommand(@"
+                                INSERT INTO dbo.AuditoriaOperaciones (operadorId, operadorUsuario, operadorRol, categoria, operacion, entidad, entidadId, detalle, resultado, trimestre)
+                                SELECT TOP (1) operadorId, operadorUsuario, operadorRol, categoria, operacion, entidad, entidadId, detalle, N'ERROR', trimestre
+                                FROM dbo.AuditoriaOperaciones
+                                WHERE operacion = N'COBRO_PLAN' AND entidad = N'Pago' AND entidadId = @PagoId AND resultado = N'EXITOSO';", conn))
+                            {
+                                cmdContradiccion.Parameters.Add("@PagoId", SqlDbType.BigInt).Value = pagoA.IdPago;
+                                if (cmdContradiccion.ExecuteNonQuery() != 1)
+                                    throw new Exception("No se pudo preparar el evento COBRO_PLAN contradictorio de la prueba.");
+                            }
+                        }
+
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.RegistrarPagoIdempotente(new SolicitudCobro(idSocioA, idPlanQuincenal, refA, fechaCruzada, 250.00m)));
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.RegistrarPago(idSocioA, idPlanQuincenal, fechaCruzada, 250.00m, refA));
+
+                        // El pago de B, sin contradicciones, sigue recuperable por su titular.
+                        ResultadoRegistroPago reintentoB = miembrosRuntime.RegistrarPagoIdempotente(new SolicitudCobro(idSocioB, idPlanQuincenal, refB, fechaCruzada, 250.00m));
+                        if (!reintentoB.Exitoso || !reintentoB.FueReintentoIdempotente || reintentoB.IdPago != pagoB.IdPago)
+                            throw new Exception("El socio B dado de baja no recuperó su propio pago sin contradicciones.");
 
                         using (SqlConnection conn = new SqlConnection(adminConnectionString))
                         {
