@@ -596,9 +596,11 @@ Después aplique [database/migrations/006_asistencia_endurecida.sql](../database
 
 ```powershell
 sqlcmd -S .\SQLEXPRESS01 -E -d SistemaGimnasio -b -i "database/migrations/006_asistencia_endurecida.sql"
+sqlcmd -S .\SQLEXPRESS01 -E -d SistemaGimnasio -b -i "database/migrations/008_sesiones_autorizacion_transaccional.sql"
 sqlcmd -S .\SQLEXPRESS01 -E -d SistemaGimnasio -b -Q "EXEC dbo.usp_Configuracion_FijarZonaHoraria @Zona = N'Central Standard Time (Mexico)';"
 ```
 
+La 008 valida la sesión del operador dentro de la transacción de cada operación privilegiada y audita los inicios de sesión rechazados sin revelar si la cuenta existe; no depende de la 007. Detalle en [Docs/ASISTENCIA.md §7](ASISTENCIA.md).
 Detalle en [Docs/ASISTENCIA.md §7](ASISTENCIA.md).
 
 Para guardar los rechazos de acceso por huella (#59) aplique también [database/migrations/009_auditoria_rechazo_huella.sql](../database/migrations/009_auditoria_rechazo_huella.sql), que solo crea un índice filtrado sobre `dbo.AuditoriaOperaciones` (idempotente, sin permisos nuevos):

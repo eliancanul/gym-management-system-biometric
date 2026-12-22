@@ -291,15 +291,8 @@ namespace Gym_System.Core
                 ClaveHasher.EjecutarDerivacionSimulada(clave);
                 int bloqueoSecs = _controlIntentos.RegistrarFallo(claveRastreo, marcaUtc);
 
-                // NUNCA persistir el texto libre tecleado si la cuenta no existe (podría ser una contraseña pegada por error)
-                if (registro != null)
-                {
-                    RegistrarAuditoriaLoginFallido(registro.Cuenta.Usuario, registro.Cuenta.Id, marcaUtc);
-                }
-                else
-                {
-                    RegistrarAuditoriaLoginFallido("desconocido", null, marcaUtc);
-                }
+                // NUNCA persistir el texto libre tecleado ni distinguir si la cuenta existe (#47).
+                RegistrarAuditoriaLoginFallido(marcaUtc);
 
                 if (bloqueoSecs > 0)
                 {
@@ -321,7 +314,7 @@ namespace Gym_System.Core
             if (!claveValida)
             {
                 int bloqueoSecs = _controlIntentos.RegistrarFallo(claveRastreo, marcaUtc);
-                RegistrarAuditoriaLoginFallido(registro.Cuenta.Usuario, registro.Cuenta.Id, marcaUtc);
+                RegistrarAuditoriaLoginFallido(marcaUtc);
 
                 if (bloqueoSecs > 0)
                 {
@@ -391,7 +384,7 @@ namespace Gym_System.Core
                 ClaveHasher.EjecutarDerivacionSimulada(clave);
                 int bloqueoSecs = _controlIntentos.RegistrarFallo(claveRastreo, marcaUtc);
 
-                RegistrarAuditoriaLoginFallido("desconocido", null, marcaUtc);
+                RegistrarAuditoriaLoginFallido(marcaUtc);
 
                 if (bloqueoSecs > 0)
                 {
@@ -413,7 +406,7 @@ namespace Gym_System.Core
             {
                 // El rol de la app no puede leer dbo.Operadores (#39): se audita sin resolver la cuenta.
                 int bloqueoSecs = _controlIntentos.RegistrarFallo(claveRastreo, marcaUtc);
-                RegistrarAuditoriaLoginFallido("desconocido", null, marcaUtc);
+                RegistrarAuditoriaLoginFallido(marcaUtc);
 
                 if (bloqueoSecs > 0)
                 {
@@ -900,7 +893,13 @@ namespace Gym_System.Core
             SesionOperador.Iniciar(actualizadoSesion, marcaUtc, conservarInicioSesion: true);
         }
 
-        private static void RegistrarAuditoriaLoginFallido(string usuarioSeguroRegistradoODesconocido, long? operadorId, DateTime marcaUtc)
+        /// <summary>
+        /// Audita un inicio de sesión rechazado SIN revelar si la cuenta existe (#47): la fila es idéntica para una clave
+        /// incorrecta, una cuenta inactiva o una inexistente, porque el login de runtime puede leer la auditoría. Nunca
+        /// persiste el texto tecleado. Con la migración 008, el servidor guarda la cuenta real y el motivo en
+        /// dbo.AuditoriaLoginRechazado (solo DBA).
+        /// </summary>
+        private static void RegistrarAuditoriaLoginFallido(DateTime marcaUtc)
         {
             try
             {
@@ -908,16 +907,14 @@ namespace Gym_System.Core
                     CategoriaAuditoria.Sesion,
                     OperacionAuditoria.SesionLogin,
                     entidad: "Operador",
-                    entidadId: operadorId,
+                    entidadId: null,
                     motivo: null,
-                    detalle: operadorId.HasValue
-                        ? "Intento de inicio de sesión rechazado."
-                        : "Intento de inicio de sesión rechazado (cuenta inexistente o inactiva).",
+                    detalle: "Intento de inicio de sesión rechazado.",
                     resultado: ResultadoAuditoria.Denegado,
                     fechaUtc: marcaUtc,
                     operadorExplicito: null,
-                    usuarioSistemaFallback: usuarioSeguroRegistradoODesconocido,
-                    operadorIdFallback: operadorId);
+                    usuarioSistemaFallback: "desconocido",
+                    operadorIdFallback: null);
             }
             catch
             {

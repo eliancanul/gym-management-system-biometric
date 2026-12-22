@@ -35,6 +35,8 @@ namespace Gym_System.Core
     /// </summary>
     public static class Autorizacion
     {
+        private const string MensajeInactividad = "La sesión expiró tras 10 minutos de inactividad. Inicia sesión nuevamente.";
+
         private static readonly object _syncValidador = new object();
         private static Func<long, OperadorResumen> _validadorOperador;
 
@@ -200,8 +202,28 @@ namespace Gym_System.Core
                     actual.Usuario);
             }
 
-            SesionOperador.RegistrarActividad();
+            // La renovación puede descubrir que el servidor ya no reconoce la sesión (p. ej. restablecimiento de clave o
+            // desactivación hechos en otro puesto). En ese caso la operación que la detecta NO se ejecuta: se bloquea la
+            // sesión con el mismo flujo que la inactividad y se lanza la excepción antes de devolver el operador.
+            if (!SesionOperador.RegistrarActividad())
+            {
+                BloquearSesionYLanzar(actual, permiso);
+            }
+
             return actual;
+        }
+
+        private static void BloquearSesionYLanzar(OperadorAutenticado actual, PermisoOperacion permiso)
+        {
+            string motivoFin = SesionOperador.MotivoFinSesion;
+            Auditoria.RegistrarBloqueoInactividadSeguro(actual);
+            SesionOperador.Cerrar();
+
+            throw new AutorizacionException(
+                motivoFin ?? MensajeInactividad,
+                permiso,
+                actual.Rol,
+                actual.Usuario);
         }
 
         private static OperadorAutenticado ValidarSesionVigenteYActiva(PermisoOperacion permiso, string contextoOperacion)
@@ -230,7 +252,7 @@ namespace Gym_System.Core
                 SesionOperador.Cerrar();
 
                 throw new AutorizacionException(
-                    motivoFin ?? "La sesión expiró tras 10 minutos de inactividad. Inicia sesión nuevamente.",
+                    motivoFin ?? MensajeInactividad,
                     permiso,
                     actual.Rol,
                     actual.Usuario);

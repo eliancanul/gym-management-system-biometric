@@ -140,6 +140,7 @@ try {
     $mig004Path = Join-Path $RepoRoot "database\migrations\004_asistencia.sql"
     $mig005Path = Join-Path $RepoRoot "database\migrations\005_comprobantes.sql"
     $mig006Path = Join-Path $RepoRoot "database\migrations\006_asistencia_endurecida.sql"
+    $mig008Path = Join-Path $RepoRoot "database\migrations\008_sesiones_autorizacion_transaccional.sql"
     $mig009Path = Join-Path $RepoRoot "database\migrations\009_auditoria_rechazo_huella.sql"
     $fingerprintMgrPath = Join-Path $RepoRoot "BiometricApp\BiometricApp\BiometricApp\FingerprintManager.cs"
     $leastPrivPath = Join-Path $RepoRoot "scripts\Configure-SqlLeastPrivilege.sql"
@@ -163,6 +164,7 @@ try {
     foreach ($fileInfo in @(
         @{ Label = "database/migrations/004_asistencia.sql"; Path = $mig004Path },
         @{ Label = "database/migrations/006_asistencia_endurecida.sql"; Path = $mig006Path },
+        @{ Label = "database/migrations/008_sesiones_autorizacion_transaccional.sql"; Path = $mig008Path },
         @{ Label = "database/migrations/009_auditoria_rechazo_huella.sql"; Path = $mig009Path },
         @{ Label = "database/SistemaGimnasio.sql"; Path = $schemaPath },
         @{ Label = "scripts/Configure-SqlLeastPrivilege.sql"; Path = $leastPrivPath },
@@ -191,6 +193,7 @@ try {
     $mig004Text = Get-Content -LiteralPath $mig004Path -Raw -Encoding UTF8
     $mig005Text = Get-Content -LiteralPath $mig005Path -Raw -Encoding UTF8
     $mig006Text = Get-Content -LiteralPath $mig006Path -Raw -Encoding UTF8
+    $mig008Text = Get-Content -LiteralPath $mig008Path -Raw -Encoding UTF8
     $mig009Text = if (Test-Path -LiteralPath $mig009Path) { Get-Content -LiteralPath $mig009Path -Raw -Encoding UTF8 } else { "" }
     $fingerprintMgrText = Get-Content -LiteralPath $fingerprintMgrPath -Raw -Encoding UTF8
     $leastPrivText = Get-Content -LiteralPath $leastPrivPath -Raw -Encoding UTF8
@@ -1196,6 +1199,64 @@ namespace Gym_System.Tests
                     AssertLanza<AutorizacionException>(() => svc.RegistrarPorHuella(10));
                     AssertLanza<AutorizacionException>(() => svc.RegistrarManual(10, "Lector sin respuesta"));
                     if (repo.Llamadas != 0) throw new Exception("El repositorio fue invocado sin sesión.");
+                });
+
+                Ejecutar(resultados, "Sesión (#47): si la renovación del servidor es rechazada, Exigir bloquea la sesión y la lectura de huella no llega al repositorio; un fallo transitorio sí registra", () =>
+                {
+                    Func<byte[], bool> renovadorPrevio = SesionOperador.RenovadorSesionServidor;
+                    Action<byte[]> cerradorPrevio = SesionOperador.CerradorSesionServidor;
+                    TimeSpan intervaloPrevio = SesionOperador.IntervaloRenovacionServidor;
+                    int cierresServidor = 0;
+                    try
+                    {
+                        SesionOperador.IntervaloRenovacionServidor = TimeSpan.Zero;
+                        SesionOperador.CerradorSesionServidor = t => Interlocked.Increment(ref cierresServidor);
+                        RepositorioFalso repo = new RepositorioFalso
+                        {
+                            Comportamiento = s => new ResultadoAcceso { Decision = DecisionAcceso.Evaluar(Socio(null, new DateTime(2026, 8, 1)), new DateTime(2026, 7, 5)), Origen = s.Origen, AsistenciaRegistrada = true }
+                        };
+                        ServicioAsistencia svc = new ServicioAsistencia(repo, TimeSpan.FromMinutes(5));
+
+                        // a) Restablecimiento hecho en otro puesto: el servidor ya no reconoce el token (renovación = false).
+                        SesionOperador.RenovadorSesionServidor = t => false;
+                        OperadorAutenticado opServidor = new OperadorAutenticado(2L, "recep.mem", "Recepcion Memoria", RolOperador.Recepcion, reloj, false, new byte[32]);
+                        using (SesionOperador.UsarContextoTemporal(opServidor, reloj))
+                        {
+                            string msg = null;
+                            try { svc.RegistrarPorHuella(10); } catch (AutorizacionException ex) { msg = ex.Message; }
+                            if (msg != SesionOperador.MotivoFinServidor) throw new Exception("La huella no lanzó AutorizacionException con el motivo del servidor: " + (msg ?? "(sin excepción)"));
+                            if (repo.Llamadas != 0) throw new Exception("La asistencia se registró pese a que el servidor rechazó la sesión.");
+                            if (SesionOperador.Actual != null) throw new Exception("La sesión quedó abierta tras el rechazo del servidor.");
+                            if (cierresServidor != 1) throw new Exception("No se intentó cerrar la sesión en el servidor (" + cierresServidor + ").");
+                            AssertLanza<AutorizacionException>(() => svc.RegistrarManual(10, "Lector sin respuesta"));
+                            if (repo.Llamadas != 0) throw new Exception("La entrada manual llegó al repositorio sin sesión.");
+                        }
+
+                        // b) Fallo transitorio de la renovación (SQL caído o tiempo agotado): no invalida la sesión y la lectura se registra.
+                        SesionOperador.RenovadorSesionServidor = t => { throw new InvalidOperationException("SQL caído"); };
+                        OperadorAutenticado opTransitorio = new OperadorAutenticado(2L, "recep.mem", "Recepcion Memoria", RolOperador.Recepcion, reloj, false, new byte[32]);
+                        using (SesionOperador.UsarContextoTemporal(opTransitorio, reloj))
+                        {
+                            ResultadoAcceso r = svc.RegistrarPorHuella(10);
+                            if (repo.Llamadas != 1 || !r.AsistenciaRegistrada || SesionOperador.Actual == null)
+                                throw new Exception("Un fallo transitorio de la renovación bloqueó la lectura de huella.");
+                        }
+
+                        // c) Renovación aceptada: la lectura se registra con normalidad.
+                        SesionOperador.RenovadorSesionServidor = t => true;
+                        OperadorAutenticado opVigente = new OperadorAutenticado(2L, "recep.mem", "Recepcion Memoria", RolOperador.Recepcion, reloj, false, new byte[32]);
+                        using (SesionOperador.UsarContextoTemporal(opVigente, reloj))
+                        {
+                            svc.RegistrarPorHuella(11);
+                            if (repo.Llamadas != 2 || SesionOperador.Actual == null) throw new Exception("Con la renovación aceptada la lectura no se registró.");
+                        }
+                    }
+                    finally
+                    {
+                        SesionOperador.RenovadorSesionServidor = renovadorPrevio;
+                        SesionOperador.CerradorSesionServidor = cerradorPrevio;
+                        SesionOperador.IntervaloRenovacionServidor = intervaloPrevio;
+                    }
                 });
 
                 Ejecutar(resultados, "Permisos: recepción y admin tienen RegistrarAsistenciaManual; rol desconocido no", () =>
@@ -3171,6 +3232,11 @@ THEN 1 ELSE 0 END;
 "@) -eq 1)
                 Assert-Check "SQL (#39 R1): el procedimiento DBA con marca explícita recupera la contingencia auditada, deja la que no tiene auditoría y no toca filas correctas al reejecutar la 006" $repOk "Auditada recuperada; sin auditoría y espera larga intactas"
 
+                # 008 (#47): autorización dentro de la transacción y login sin enumeración (dos veces, idempotente); las pruebas
+                # R2 siguientes deben seguir pasando con sus procedimientos.
+                Invoke-SqlBatches -Connection $cleanConn -SqlScript $mig008Text
+                Invoke-SqlBatches -Connection $cleanConn -SqlScript $mig008Text
+
                 # R2 #2: usp_SesionOperador_Abrir compara e inserta el token en la MISMA transacción con la fila del operador bloqueada.
                 # Con READ_COMMITTED_SNAPSHOT (lectura sin bloqueo), un restablecimiento en curso y confirmado mientras se abre la sesión
                 # con la clave anterior no debe dejar una sesión válida: Abrir espera al reset y falla con 50080.
@@ -3264,6 +3330,90 @@ END TRY BEGIN CATCH END CATCH;
 SELECT @ok;
 "@)
                 Assert-Check "SQL (#39 R2): tras restablecer a un admin con cambio obligatorio, su sesión es rechazada (50078) en Crear, ActualizarPerfil, RestablecerClave, Listar, ObtenerPorId ajeno y contingencia; puede leer su cuenta, renovar (12 min) y cambiar su clave, y después opera" ($reqRes -eq 10) "$reqRes/10 condiciones"
+
+                # #47: la contingencia, el cambio propio de clave y la gestión de operadores validan la sesión DENTRO de su
+                # transacción, con la fila del operador y la de la sesión bloqueadas (008). Con RCSI, un restablecimiento hecho en
+                # otro puesto y confirmado mientras la operación espera la rechaza; nunca se confirma con la sesión ya revocada.
+                [void](Invoke-SqlScalar -Connection $cleanConn -Sql @"
+SET NOCOUNT ON;
+IF NOT EXISTS (SELECT 1 FROM dbo.ConfiguracionGimnasio WHERE Clave = N'ZonaHorariaGimnasio') EXEC dbo.usp_Configuracion_FijarZonaHoraria @Zona = N'UTC';
+INSERT INTO dbo.Miembros (nombre, estado, fechaRegistro) VALUES (N'Socio Carrera 47', N'Activo', GETDATE());
+INSERT INTO dbo.Operadores (usuario, nombreCompleto, rol, claveHash, claveSal) VALUES
+    (N'c47.admin', N'Admin 47', N'admin', N'H_C47_ADMIN', N'S47A'),
+    (N'c47.obj', N'Admin Objetivo 47', N'admin', N'H_C47_OBJ', N'S47O'),
+    (N'c47.rec', N'Recepcion 47', N'recepcion', N'H_C47_REC', N'S47R');
+SELECT 1;
+"@)
+                $abrir47 = {
+                    param([string]$u, [string]$h)
+                    ,([byte[]](Invoke-SqlScalar -Connection $cleanConn -Sql "SET NOCOUNT ON; DECLARE @t VARBINARY(32), @o BIGINT, @r NVARCHAR(20); EXEC dbo.usp_SesionOperador_Abrir @Usuario = N'$u', @ClaveHash = N'$h', @TokenSesion = @t OUTPUT, @OperadorId = @o OUTPUT, @Rol = @r OUTPUT; SELECT @t;"))
+                }
+                $carrera47 = {
+                    # B restablece la clave de $objetivo en una transacción abierta; A ejecuta $sqlA con el token de $objetivo,
+                    # debe esperar al COMMIT de B y fallar con $errorEsperado.
+                    param([byte[]]$tokAdmin, [string]$objetivo, [byte[]]$tokObjetivo, [string]$sqlA, [int]$errorEsperado)
+                    $idObj = [long](Invoke-SqlScalar -Connection $cleanConn -Sql "SELECT id FROM dbo.Operadores WHERE usuario = N'$objetivo';")
+                    $cB = New-Object System.Data.SqlClient.SqlConnection($cleanDbBuilder.ConnectionString)
+                    $cA = New-Object System.Data.SqlClient.SqlConnection($cleanDbBuilder.ConnectionString)
+                    try {
+                        $cB.Open(); $cA.Open()
+                        $tB = $cB.BeginTransaction()
+                        $kB = $cB.CreateCommand(); $kB.Transaction = $tB
+                        $kB.CommandText = "DECLARE @act BIT; EXEC dbo.usp_Operador_RestablecerClave @TokenSesion = @tok, @OperadorId = $idObj, @ClaveHash = N'H_RESET_47', @ClaveSal = N'SR47', @ClaveIteraciones = 600000, @ClaveAlgoritmo = N'PBKDF2-SHA256', @RequiereCambioClave = 1, @Actualizado = @act OUTPUT;"
+                        [void]$kB.Parameters.Add("@tok", [System.Data.SqlDbType]::VarBinary, 32); $kB.Parameters["@tok"].Value = $tokAdmin
+                        [void]$kB.ExecuteNonQuery()
+                        $kA = $cA.CreateCommand(); $kA.CommandTimeout = 60; $kA.CommandText = $sqlA
+                        [void]$kA.Parameters.Add("@tok", [System.Data.SqlDbType]::VarBinary, 32); $kA.Parameters["@tok"].Value = $tokObjetivo
+                        $task = $kA.ExecuteNonQueryAsync()
+                        $espero = -not $task.Wait(1500)
+                        $tB.Commit()
+                        $err = $null
+                        try { [void]$task.Wait(60000) } catch { $e = $_.Exception; while ($null -ne $e.InnerException) { $e = $e.InnerException }; $err = $e }
+                        $num = if ($err -is [System.Data.SqlClient.SqlException]) { $err.Number } else { 0 }
+                        return [pscustomobject]@{ Ok = ($espero -and $num -eq $errorEsperado); Detalle = "esperó al restablecimiento=$espero; error=$(if ($err) { $err.GetType().Name + ' ' + $num } else { 'ninguno (la operación se confirmó con la sesión revocada)' })" }
+                    } finally {
+                        $cA.Close(); $cA.Dispose(); $cB.Close(); $cB.Dispose()
+                    }
+                }
+                $tok47Admin = & $abrir47 'c47.admin' 'H_C47_ADMIN'
+                $tok47Obj = & $abrir47 'c47.obj' 'H_C47_OBJ'
+                $tok47Rec = & $abrir47 'c47.rec' 'H_C47_REC'
+                $idSocio47 = [long](Invoke-SqlScalar -Connection $cleanConn -Sql "SELECT MAX(id) FROM dbo.Miembros WHERE nombre = N'Socio Carrera 47';")
+                $zona47 = [string](Invoke-SqlScalar -Connection $cleanConn -Sql "SELECT Valor FROM dbo.ConfiguracionGimnasio WHERE Clave = N'ZonaHorariaGimnasio';")
+                $sqlCont47 = @"
+DECLARE @aid BIGINT, @ya BIT, @fhe DATETIME2(3), @fhr DATETIME2(3), @ahora DATETIME2(3) = SYSUTCDATETIME();
+DECLARE @fU DATETIME2(3) = DATEADD(MINUTE, -60, @ahora), @iU DATETIME2(3) = DATEADD(MINUTE, -120, @ahora), @fin DATETIME2(3) = DATEADD(MINUTE, -30, @ahora);
+EXEC dbo.usp_Asistencia_RegistrarContingencia @TokenSesion = @tok, @IdMiembro = $idSocio47, @FechaUtc = @fU, @InicioUtc = @iU, @FinUtc = @fin,
+    @ZonaHorariaPuesto = N'$($zona47.Replace("'", "''"))', @VentanaSegundos = 300, @Motivo = N'Hoja carrera 47', @NombreSocio = N'Socio Carrera 47', @Decision = N'Admitir', @RequiereRevision = 0,
+    @AsistenciaId = @aid OUTPUT, @YaRegistrada = @ya OUTPUT, @FechaHoraExistente = @fhe OUTPUT, @FechaHoraRegistrada = @fhr OUTPUT;
+"@
+                $r47Cont = & $carrera47 $tok47Admin 'c47.obj' $tok47Obj $sqlCont47 50097
+                $sinFila47 = ([int](Invoke-SqlScalar -Connection $cleanConn -Sql "SELECT COUNT(*) FROM dbo.Asistencias WHERE Motivo = N'Hoja carrera 47';") -eq 0) -and
+                    ([int](Invoke-SqlScalar -Connection $cleanConn -Sql "SELECT COUNT(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'ASISTENCIA_CONTINGENCIA' AND motivo = N'Hoja carrera 47';") -eq 0)
+                Assert-Check "SQL (#47): con RCSI, la contingencia de un admin cuya clave se restablece en otro puesto espera al COMMIT del restablecimiento y se rechaza (50097) sin fila ni auditoría" ($r47Cont.Ok -and $sinFila47) "$($r47Cont.Detalle); sin fila ni auditoría=$sinFila47"
+
+                $sqlCambio47 = "DECLARE @act BIT; EXEC dbo.usp_Operador_CambiarClavePropia @TokenSesion = @tok, @ClaveHashActual = N'H_C47_REC', @ClaveHashNueva = N'H_C47_PROPIA', @ClaveSalNueva = N'SP47', @ClaveIteracionesNueva = 600000, @ClaveAlgoritmoNueva = N'PBKDF2-SHA256', @Actualizado = @act OUTPUT;"
+                $r47Cambio = & $carrera47 $tok47Admin 'c47.rec' $tok47Rec $sqlCambio47 50084
+                $prevalece47 = ([int](Invoke-SqlScalar -Connection $cleanConn -Sql "SELECT COUNT(*) FROM dbo.Operadores WHERE usuario = N'c47.rec' AND claveHash = N'H_RESET_47' AND requiereCambioClave = 1;") -eq 1)
+                Assert-Check "SQL (#47): con RCSI, el cambio propio con la clave anterior mientras un admin la restablece espera y se rechaza (50084); prevalece el restablecimiento" ($r47Cambio.Ok -and $prevalece47) "$($r47Cambio.Detalle); prevalece el restablecimiento=$prevalece47"
+
+                # #47: la sal ficticia (cuenta inexistente o inactiva) usa las iteraciones de la mayoría de las cuentas activas, no un
+                # 600000 fijo que delataría a las cuentas con más iteraciones.
+                $iterFalsas = [int](Invoke-SqlScalar -Connection $cleanConn -Sql @"
+SET NOCOUNT ON;
+UPDATE dbo.Operadores SET activo = 0 WHERE activo = 1 AND usuario NOT LIKE N'c47.%';
+INSERT INTO dbo.Operadores (usuario, nombreCompleto, rol, claveHash, claveSal, claveIteraciones) VALUES
+    (N'c47.iter1', N'Iteraciones Uno', N'recepcion', N'H_IT1', N'SI1', 900000),
+    (N'c47.iter2', N'Iteraciones Dos', N'recepcion', N'H_IT2', N'SI2', 900000),
+    (N'c47.iter3', N'Iteraciones Tres', N'recepcion', N'H_IT3', N'SI3', 900000),
+    (N'c47.iter4', N'Iteraciones Cuatro', N'recepcion', N'H_IT4', N'SI4', 900000);
+DECLARE @s NVARCHAR(128), @i1 INT, @i2 INT, @a NVARCHAR(40), @e BIT;
+EXEC dbo.usp_Operador_ObtenerParametrosClave @Usuario = N'no.existe.47', @ClaveSal = @s OUTPUT, @ClaveIteraciones = @i1 OUTPUT, @ClaveAlgoritmo = @a OUTPUT, @Encontrado = @e OUTPUT;
+UPDATE dbo.Operadores SET activo = 0 WHERE usuario = N'c47.iter4';
+EXEC dbo.usp_Operador_ObtenerParametrosClave @Usuario = N'c47.iter4', @ClaveSal = @s OUTPUT, @ClaveIteraciones = @i2 OUTPUT, @ClaveAlgoritmo = @a OUTPUT, @Encontrado = @e OUTPUT;
+SELECT CASE WHEN @i1 = 900000 AND @i2 = 900000 AND @e = 1 AND @s <> N'SI4' AND LEN(@s) = 44 THEN 1 ELSE 0 END;
+"@)
+                Assert-Check "SQL (#47): la sal ficticia de cuentas inexistentes o inactivas usa las iteraciones de la mayoría de las cuentas activas (900000 en la prueba)" ($iterFalsas -eq 1) "resultado=$iterFalsas"
             } finally {
                 $cleanConn.Close()
                 $cleanConn.Dispose()
@@ -3341,6 +3491,10 @@ INSERT INTO dbo.Visitas (nombre, fecha, precio) VALUES (N'Visitante Sintetico', 
                 Assert-Check "SQL (#59): aplicar la 009 sobre una tabla con filas y sin índice conserva las filas marcadas y crea el índice filtrado" ($mig009Datos -and $mig009IndiceVuelve) "dos filas marcadas intactas (entidadId -59 y -58) e índice con has_filter = 1"
                 # Reejecutar la 004 después de la 006 no debe devolver el procedimiento a la versión vulnerable.
                 Invoke-SqlBatches -Connection $adminConn -SqlScript $mig004Text
+                # 008 (#47) dos veces; reejecutar la 006 después tampoco degrada sus procedimientos.
+                Invoke-SqlBatches -Connection $adminConn -SqlScript $mig008Text
+                Invoke-SqlBatches -Connection $adminConn -SqlScript $mig008Text
+                Invoke-SqlBatches -Connection $adminConn -SqlScript $mig006Text
                 $mig006Ok = ([int](Invoke-SqlScalar -Connection $adminConn -Sql @"
 SELECT CASE WHEN OBJECT_ID(N'dbo.SesionesOperador', N'U') IS NOT NULL AND OBJECT_ID(N'dbo.ConfiguracionGimnasio', N'U') IS NOT NULL
     AND EXISTS (SELECT 1 FROM sys.parameters WHERE object_id = OBJECT_ID(N'dbo.usp_Asistencia_RegistrarContingencia') AND name = N'@TokenSesion')
@@ -3679,8 +3833,33 @@ EXEC dbo.usp_SesionOperador_Cerrar @TokenSesion = @tOk;
 SELECT @ok;
 "@
                 $limiteRes = [int](& $invokeRuntime $limiteSql)
-                $limiteAud = [int](Invoke-SqlScalar -Connection $adminConn -Sql "SELECT CASE WHEN (SELECT COUNT(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'SESION_LOGIN' AND resultado = N'DENEGADO' AND operadorUsuario = N'limite.asis' AND operadorId IS NOT NULL) = 10 AND (SELECT COUNT(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'SESION_LOGIN' AND resultado = N'DENEGADO' AND operadorUsuario = N'desconocido' AND detalle LIKE N'%inexistente%') >= 10 AND NOT EXISTS (SELECT 1 FROM dbo.AuditoriaOperaciones WHERE operadorUsuario = N'fantasma.asis' OR detalle LIKE N'%fantasma%') AND NOT EXISTS (SELECT 1 FROM dbo.SesionesOperador s JOIN dbo.Operadores o ON o.id = s.OperadorId WHERE o.usuario = N'limite.asis') THEN 1 ELSE 0 END;")
-                Assert-Check "SQL (#39 R2): limitación de intentos en el servidor: 10 fallos en 15 min pausan el usuario (50079) aunque la clave sea correcta, igual para cuentas inexistentes; otro usuario no se ve afectado; fallos auditados sin guardar el texto tecleado" (($limiteRes -eq 4) -and ($limiteAud -eq 1)) "Verificado con $modoAuth; $limiteRes/4 condiciones; auditoría=$limiteAud"
+                # #47: el rechazo se audita igual exista o no la cuenta (el login de runtime lee la auditoría); la cuenta real y el
+                # motivo quedan en dbo.AuditoriaLoginRechazado, que el rol de la app no puede leer.
+                $limiteAud = [int](Invoke-SqlScalar -Connection $adminConn -Sql @"
+SELECT CASE WHEN
+    (SELECT COUNT(*) FROM dbo.AuditoriaLoginRechazado r JOIN dbo.Operadores o ON o.id = r.OperadorId JOIN dbo.AuditoriaOperaciones a ON a.id = r.AuditoriaId
+     WHERE o.usuario = N'limite.asis' AND r.Motivo = N'CLAVE_INCORRECTA' AND a.operacion = N'SESION_LOGIN' AND a.resultado = N'DENEGADO') = 10
+    AND (SELECT COUNT(*) FROM dbo.AuditoriaLoginRechazado r JOIN dbo.AuditoriaOperaciones a ON a.id = r.AuditoriaId
+         WHERE r.OperadorId IS NULL AND r.Motivo = N'CUENTA_INEXISTENTE' AND a.operacion = N'SESION_LOGIN' AND a.resultado = N'DENEGADO') >= 10
+    AND NOT EXISTS (SELECT 1 FROM dbo.AuditoriaOperaciones WHERE operacion = N'SESION_LOGIN' AND resultado = N'DENEGADO'
+                    AND (operadorId IS NOT NULL OR entidadId IS NOT NULL OR operadorUsuario <> N'desconocido' OR operadorRol <> N'sistema' OR detalle <> N'Intento de inicio de sesión rechazado.'))
+    AND NOT EXISTS (SELECT 1 FROM dbo.AuditoriaOperaciones WHERE operadorUsuario IN (N'fantasma.asis', N'limite.asis') OR detalle LIKE N'%fantasma%' OR detalle LIKE N'%inexistente%')
+    AND NOT EXISTS (SELECT 1 FROM dbo.SesionesOperador s JOIN dbo.Operadores o ON o.id = s.OperadorId WHERE o.usuario = N'limite.asis')
+THEN 1 ELSE 0 END;
+"@)
+                # #47: el login de runtime no puede leer ni escribir el detalle forense ni invocar la validación interna.
+                $forenseRt = [int](& $invokeRuntime @"
+SET NOCOUNT ON;
+DECLARE @n INT = 0, @s BIGINT, @o BIGINT, @u NVARCHAR(50), @r NVARCHAR(20), @h NVARCHAR(256);
+BEGIN TRY SELECT TOP (1) @s = AuditoriaId FROM dbo.AuditoriaLoginRechazado; END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @n += 1; END CATCH;
+BEGIN TRY INSERT INTO dbo.AuditoriaLoginRechazado (AuditoriaId, Motivo, FechaUtc) VALUES (1, N'CLAVE_INCORRECTA', SYSUTCDATETIME()); END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @n += 1; END CATCH;
+BEGIN TRAN;
+BEGIN TRY EXEC dbo.usp_SesionOperador_ValidarEnTransaccion @TokenSesion = 0x01, @ExigirAdmin = 0, @PermitirCambioClavePendiente = 1, @NumeroErrorSesion = 50081, @MensajeErrorSesion = N'x', @SesionId = @s OUTPUT, @OperadorId = @o OUTPUT, @Usuario = @u OUTPUT, @Rol = @r OUTPUT, @ClaveHash = @h OUTPUT; END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @n += 1; END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+SELECT @n;
+"@)
+                Assert-Check "SQL (#47): el login de runtime no lee ni escribe dbo.AuditoriaLoginRechazado ni ejecuta dbo.usp_SesionOperador_ValidarEnTransaccion (229)" ($forenseRt -eq 3) "Verificado con $modoAuth; $forenseRt/3 denegaciones"
+                Assert-Check "SQL (#39 R2): limitación de intentos en el servidor: 10 fallos en 15 min pausan el usuario (50079) aunque la clave sea correcta, igual para cuentas inexistentes; otro usuario no se ve afectado; fallos auditados de forma idéntica exista o no la cuenta (#47), sin guardar el texto tecleado y con la cuenta real solo en dbo.AuditoriaLoginRechazado" (($limiteRes -eq 4) -and ($limiteAud -eq 1)) "Verificado con $modoAuth; $limiteRes/4 condiciones; auditoría=$limiteAud"
 
                 $execOk = ([int](Invoke-SqlScalar -Connection $adminConn -Sql "SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.database_permissions WHERE major_id = OBJECT_ID(N'dbo.usp_Asistencia_RegistrarContingencia') AND grantee_principal_id = DATABASE_PRINCIPAL_ID(N'rl_GymAppRuntime') AND permission_name = N'EXECUTE' AND state = 'G') THEN 1 ELSE 0 END;") -eq 1)
                 Assert-Check "SQL: Configure-SqlLeastPrivilege.sql concede EXECUTE del procedimiento de contingencia a rl_GymAppRuntime" $execOk "GRANT EXECUTE presente"
