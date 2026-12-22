@@ -118,6 +118,7 @@ try {
     $mig003Path = Join-Path $RepoRoot "database\migrations\003_cobro_idempotente.sql"
     $mig004Path = Join-Path $RepoRoot "database\migrations\004_asistencia.sql"
     $mig005Path = Join-Path $RepoRoot "database\migrations\005_comprobantes.sql"
+    $mig007Path = Join-Path $RepoRoot "database\migrations\007_anulacion_titularidad.sql"
     $leastPrivPath = Join-Path $RepoRoot "scripts\Configure-SqlLeastPrivilege.sql"
     $miembrosConnPath = Join-Path $RepoRoot "Gym_System.Core\Gym_System.Core\Miembros_Conexion.cs"
     $pagoButXamlPath = Join-Path $RepoRoot "Sistema_Gimnasio\PagoButWindow.xaml"
@@ -136,6 +137,7 @@ try {
 
     $requiredFiles = @(
         @{ Label = "database/migrations/005_comprobantes.sql"; Path = $mig005Path },
+        @{ Label = "database/migrations/007_anulacion_titularidad.sql"; Path = $mig007Path },
         @{ Label = "database/SistemaGimnasio.sql"; Path = $schemaPath },
         @{ Label = "scripts/Configure-SqlLeastPrivilege.sql"; Path = $leastPrivPath },
         @{ Label = "Gym_System.Core/Miembros_Conexion.cs"; Path = $miembrosConnPath },
@@ -172,6 +174,7 @@ try {
     $mig003Text = Get-Content -LiteralPath $mig003Path -Raw -Encoding UTF8
     $mig004Text = Get-Content -LiteralPath $mig004Path -Raw -Encoding UTF8
     $mig005Text = Get-Content -LiteralPath $mig005Path -Raw -Encoding UTF8
+    $mig007Text = Get-Content -LiteralPath $mig007Path -Raw -Encoding UTF8
     $leastPrivText = Get-Content -LiteralPath $leastPrivPath -Raw -Encoding UTF8
     $miembrosConnText = Get-Content -LiteralPath $miembrosConnPath -Raw -Encoding UTF8
     $pagoButXamlText = Get-Content -LiteralPath $pagoButXamlPath -Raw -Encoding UTF8
@@ -214,6 +217,44 @@ try {
         ($leastPrivText -match 'GRANT\s+SELECT,\s*INSERT\s+ON\s+dbo\.ReferenciasCobroAnuladas\s+TO\s+\[rl_GymAppRuntime\]') -and
         ($leastPrivText -match 'DENY\s+UPDATE,\s*DELETE\s+ON\s+dbo\.ReferenciasCobroAnuladas\s+TO\s+\[rl_GymAppRuntime\]')
     ) "Anulación definitiva de referencias en 005, instalación limpia y privilegios mínimos"
+
+    Assert-Check "Migración 007 crea dbo.ReferenciasCobroEmitidas idempotente, append-only y sincronizada con esquema y privilegios (#43)" (
+        ($mig007Text -match 'SET\s+ANSI_NULLS\s+ON') -and
+        ($mig007Text -match 'SET\s+QUOTED_IDENTIFIER\s+ON') -and
+        ($mig007Text -match 'SET\s+XACT_ABORT\s+ON') -and
+        ($mig007Text -match 'BEGIN\s+TRANSACTION') -and
+        ($mig007Text -match 'ROLLBACK\s+TRANSACTION') -and
+        ($mig007Text -match "IF\s+OBJECT_ID\s*\(\s*N'dbo\.ReferenciasCobroEmitidas'\s*,\s*N'U'\s*\)\s+IS\s+NULL") -and
+        ($mig007Text -match 'UX_ReferenciasCobroEmitidas_Referencia\s+UNIQUE\s*\(\s*ReferenciaOperacion\s*\)') -and
+        ($mig007Text -match 'CK_ReferenciasCobroEmitidas_IdMiembro') -and
+        ($mig007Text -match 'FK_ReferenciaEmitida_Operador') -and
+        ($mig007Text -match 'GRANT\s+SELECT,\s*INSERT\s+ON\s+dbo\.ReferenciasCobroEmitidas') -and
+        ($mig007Text -match 'DENY\s+UPDATE,\s*DELETE\s+ON\s+dbo\.ReferenciasCobroEmitidas') -and
+        ($schemaText -match 'CREATE\s+TABLE\s+dbo\.ReferenciasCobroEmitidas') -and
+        ($schemaText -match 'UX_ReferenciasCobroEmitidas_Referencia') -and
+        ($leastPrivText -match 'GRANT\s+SELECT,\s*INSERT\s+ON\s+dbo\.ReferenciasCobroEmitidas\s+TO\s+\[rl_GymAppRuntime\]') -and
+        ($leastPrivText -match 'DENY\s+UPDATE,\s*DELETE\s+ON\s+dbo\.ReferenciasCobroEmitidas\s+TO\s+\[rl_GymAppRuntime\]')
+    ) "Titularidad de referencias emitidas en 007, SistemaGimnasio.sql y Configure-SqlLeastPrivilege.sql"
+
+    Assert-Check "Migración 007 refuerza la titularidad en servidor: UNIQUE (referencia, socio), FK compuesta y CK de socio en ReferenciasCobroAnuladas, con backfill (#43 r1)" (
+        ($mig007Text -match 'UX_ReferenciasCobroEmitidas_ReferenciaMiembro\s+UNIQUE\s*\(\s*ReferenciaOperacion\s*,\s*IdMiembro\s*\)') -and
+        ($mig007Text -match 'FK_ReferenciaAnulada_Emision\s+FOREIGN\s+KEY\s*\(\s*ReferenciaOperacion\s*,\s*IdMiembro\s*\)\s*REFERENCES\s+dbo\.ReferenciasCobroEmitidas\s*\(\s*ReferenciaOperacion\s*,\s*IdMiembro\s*\)') -and
+        ($mig007Text -match 'CK_ReferenciasCobroAnuladas_IdMiembroAlta\s+CHECK\s*\(\s*IdMiembro\s+IS\s+NOT\s+NULL') -and
+        ($mig007Text -match 'INSERT\s+INTO\s+dbo\.ReferenciasCobroEmitidas[\s\S]{0,200}FROM\s+dbo\.ReferenciasCobroAnuladas') -and
+        ($mig007Text -match 'is_disabled\s*=\s*1') -and
+        ($schemaText -match 'UX_ReferenciasCobroEmitidas_ReferenciaMiembro\s+UNIQUE\s*\(\s*ReferenciaOperacion\s*,\s*IdMiembro\s*\)') -and
+        ($schemaText -match 'FK_ReferenciaAnulada_Emision\s+FOREIGN\s+KEY\s*\(\s*ReferenciaOperacion\s*,\s*IdMiembro\s*\)') -and
+        ($schemaText -match 'CK_ReferenciasCobroAnuladas_IdMiembroAlta') -and
+        ($miembrosConnText -match 'class\s+EsquemaIncompletoException') -and
+        ($miembrosConnText -match '!TieneEsquemaTitularidadReferencias\(conn,\s*transaccion\)\)\s*\{\s*throw\s+new\s+EsquemaIncompletoException')
+    ) "007 y SistemaGimnasio.sql vinculan cada anulación a su emisión; AnularReferenciaPendiente falla cerrado sin la 007"
+
+    Assert-Check "PagoButWindow protege todos los manejadores async void y vincula referencia antes del cobro (#43)" (
+        ($pagoButCsText -match 'btnVerificarCobro_Click[\s\S]{0,200}try[\s\S]{0,200}EjecutarVerificacionCobroAsync[\s\S]{0,200}catch\s*\(\s*Exception\s+ex\s*\)[\s\S]{0,120}ManejarErrorInesperadoAsync') -and
+        ($pagoButCsText -match 'btnAnularPendiente_Click[\s\S]{0,200}try[\s\S]{0,200}EjecutarAnulacionPendienteAsync[\s\S]{0,200}catch\s*\(\s*Exception\s+ex\s*\)[\s\S]{0,120}ManejarErrorInesperadoAsync') -and
+        ($pagoButCsText -match 'regPagoButton_Click[\s\S]{0,200}try[\s\S]{0,200}EjecutarConfirmacionCobroAsync[\s\S]{0,200}catch\s*\(\s*Exception\s+ex\s*\)[\s\S]{0,120}ManejarErrorInesperadoAsync') -and
+        ($pagoButCsText -match 'conexion\.RegistrarReferenciaPendiente\s*\(\s*_idMiembro\s*,\s*referenciaOperacion\s*\)')
+    ) "Ningún manejador async void deja escapar excepciones y la referencia se vincula al socio antes de cobrar"
 
     Assert-Check "PagoButWindow usa ObtenerOReutilizarReferenciaUnicaPorSocio (la función probada) y ofrece anulación en servidor" (
         ($pagoButCsText -match '_controlReintento\.ObtenerOReutilizarReferenciaUnicaPorSocio\s*\(') -and
@@ -338,8 +379,146 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using Gym_System.Core;
 using Gym_System.Data;
+using Sistema_Gimnasio;
+
+namespace BiometricApp
+{
+    public static class BiometricCache
+    {
+        public static int VecesInvalidado { get; set; }
+        public static void Invalidar()
+        {
+            VecesInvalidado++;
+        }
+    }
+}
+
+namespace Sistema_Gimnasio
+{
+    public sealed class ComprobanteWindow : Window
+    {
+        public ComprobanteWindow(ComprobanteInterno comprobante, bool esReimpresion = false)
+        {
+        }
+    }
+
+    public static class ComprobanteDocumentoBuilder
+    {
+        public static void Imprimir(ComprobanteInterno comprobante, bool esReimpresion = false)
+        {
+        }
+    }
+
+    public partial class PagoButWindow
+    {
+        internal TextBlock txtSocioEncabezado;
+        internal TextBlock txtVigenciaActual;
+        internal Border bannerEstado;
+        internal TextBlock txtEstadoTitulo;
+        internal TextBlock txtEstadoDetalle;
+        internal ProgressBar pbGuardando;
+        internal Border bannerPlanModificado;
+        internal TextBlock txtPlanModificadoDetalle;
+        internal Border panelSeleccion;
+        internal ComboBox cmbMembresias;
+        internal TextBox txtPrecio;
+        internal DatePicker datePickerPago;
+        internal ComboBox cmbMedioPago;
+        internal Button btnRevisarResumen;
+        internal Border panelResumen;
+        internal TextBlock txtResumenSocio;
+        internal TextBlock txtResumenPlan;
+        internal TextBlock txtResumenMonto;
+        internal TextBlock txtResumenMedioPago;
+        internal TextBlock txtResumenFecha;
+        internal TextBlock txtResumenVigencia;
+        internal Button btnModificarResumen;
+        internal Button btnConfirmarCobro;
+        internal Border panelIncierto;
+        internal TextBlock txtInciertoDetalle;
+        internal TextBlock txtInciertoReferencia;
+        internal Button btnAnularPendiente;
+        internal Button btnReintentarMismaRef;
+        internal Button btnVerificarCobro;
+        internal Border panelConfirmado;
+        internal TextBlock txtConfirmadoTitulo;
+        internal TextBlock txtCompFolio;
+        internal TextBlock txtCompSocio;
+        internal TextBlock txtCompConcepto;
+        internal TextBlock txtCompFecha;
+        internal TextBlock txtCompMonto;
+        internal TextBlock txtCompMedioPago;
+        internal TextBlock txtCompVigencia;
+        internal TextBlock txtCompOperador;
+        internal Button btnVerComprobante;
+        internal Button btnImprimirComprobante;
+        internal Button btnCerrarConfirmado;
+
+        public void InitializeComponent()
+        {
+            txtSocioEncabezado = new TextBlock();
+            txtVigenciaActual = new TextBlock();
+            bannerEstado = new Border();
+            txtEstadoTitulo = new TextBlock();
+            txtEstadoDetalle = new TextBlock();
+            pbGuardando = new ProgressBar { Visibility = Visibility.Collapsed };
+            bannerPlanModificado = new Border { Visibility = Visibility.Collapsed };
+            txtPlanModificadoDetalle = new TextBlock();
+            panelSeleccion = new Border();
+            cmbMembresias = new ComboBox();
+            cmbMembresias.SelectionChanged += cmbMembresias_SelectionChanged;
+            txtPrecio = new TextBox();
+            datePickerPago = new DatePicker();
+            datePickerPago.SelectedDateChanged += datePickerPago_SelectedDateChanged;
+            cmbMedioPago = new ComboBox();
+            btnRevisarResumen = new Button();
+            btnRevisarResumen.Click += btnRevisarResumen_Click;
+            panelResumen = new Border { Visibility = Visibility.Collapsed };
+            txtResumenSocio = new TextBlock();
+            txtResumenPlan = new TextBlock();
+            txtResumenMonto = new TextBlock();
+            txtResumenMedioPago = new TextBlock();
+            txtResumenFecha = new TextBlock();
+            txtResumenVigencia = new TextBlock();
+            btnModificarResumen = new Button();
+            btnModificarResumen.Click += btnModificarResumen_Click;
+            btnConfirmarCobro = new Button();
+            btnConfirmarCobro.Click += regPagoButton_Click;
+            panelIncierto = new Border { Visibility = Visibility.Collapsed };
+            txtInciertoDetalle = new TextBlock();
+            txtInciertoReferencia = new TextBlock();
+            btnAnularPendiente = new Button();
+            btnAnularPendiente.Click += btnAnularPendiente_Click;
+            btnReintentarMismaRef = new Button { Visibility = Visibility.Collapsed };
+            btnReintentarMismaRef.Click += regPagoButton_Click;
+            btnVerificarCobro = new Button();
+            btnVerificarCobro.Click += btnVerificarCobro_Click;
+            panelConfirmado = new Border { Visibility = Visibility.Collapsed };
+            txtConfirmadoTitulo = new TextBlock();
+            txtCompFolio = new TextBlock();
+            txtCompSocio = new TextBlock();
+            txtCompConcepto = new TextBlock();
+            txtCompFecha = new TextBlock();
+            txtCompMonto = new TextBlock();
+            txtCompMedioPago = new TextBlock();
+            txtCompVigencia = new TextBlock();
+            txtCompOperador = new TextBlock();
+            btnVerComprobante = new Button();
+            btnVerComprobante.Click += btnVerComprobante_Click;
+            btnImprimirComprobante = new Button();
+            btnImprimirComprobante.Click += btnImprimirComprobante_Click;
+            btnCerrarConfirmado = new Button();
+            btnCerrarConfirmado.Click += btnCerrarConfirmado_Click;
+            this.Closing += Window_Closing;
+        }
+    }
+}
 
 namespace Gym_System.Tests
 {
@@ -520,6 +699,7 @@ namespace Gym_System.Tests
                 {
                     Miembro_Conexion conn = new Miembro_Conexion(connNoSql);
                     AssertLanza<AutorizacionException>(() => conn.PrepararResumenCobro(1, 1, reloj));
+                    AssertLanza<AutorizacionException>(() => conn.RegistrarReferenciaPendiente(1, "REF-1"));
                     AssertLanza<AutorizacionException>(() => conn.VerificarPagoPendiente(1, "REF-1"));
                     AssertLanza<AutorizacionException>(() => conn.ObtenerComprobantesPorMiembro(1));
                     AssertLanza<AutorizacionException>(() => conn.ObtenerComprobantePorPagoId(1));
@@ -533,6 +713,8 @@ namespace Gym_System.Tests
                     {
                         AssertLanza<ArgumentOutOfRangeException>(() => conn.PrepararResumenCobro(0, 1, reloj));
                         AssertLanza<ArgumentOutOfRangeException>(() => conn.PrepararResumenCobro(1, 0, reloj));
+                        AssertLanza<ArgumentOutOfRangeException>(() => conn.RegistrarReferenciaPendiente(0, "REF-1"));
+                        AssertLanza<ArgumentException>(() => conn.RegistrarReferenciaPendiente(1, "  "));
                         AssertLanza<ArgumentOutOfRangeException>(() => conn.VerificarPagoPendiente(0, "REF-1"));
                         AssertLanza<ArgumentException>(() => conn.VerificarPagoPendiente(1, "  "));
                         AssertLanza<ArgumentOutOfRangeException>(() => conn.ObtenerComprobantesPorMiembro(0));
@@ -621,19 +803,39 @@ namespace Gym_System.Tests
                         throw new Exception("Tras confirmar, el socio 20 debía poder iniciar una nueva operación.");
                 });
 
-                // 7b. Anulación (en memoria): desde ResultadoIncierto solo se vuelve a Selección tras anular
-                Ejecutar(resultados, "CoordinadorEstadoCobro: tras anular la pendiente vuelve a Selección sin resumen y permite un cobro nuevo", () =>
+                // 7b. Anulación (en memoria): permite EnCurso -> Selección y ResultadoIncierto -> Selección; rechaza otros estados (#43 #1)
+                Ejecutar(resultados, "CoordinadorEstadoCobro: RegistrarAnulacion permite transición EnCurso -> Selección y ResultadoIncierto -> Selección (#43)", () =>
                 {
                     CoordinadorEstadoCobro coord = new CoordinadorEstadoCobro();
-                    coord.RegistrarResultadoIncierto(CobroReferencia.GenerarNueva(), "Intento en efectivo revertido.");
+                    // Desde Selección no procede anular
+                    AssertLanza<InvalidOperationException>(() => coord.RegistrarAnulacion("Sin pendiente."));
+
+                    string ref1 = CobroReferencia.GenerarNueva();
+                    coord.RegistrarResultadoIncierto(ref1, "Intento en efectivo revertido.", verificadoNoExiste: false, medioPago: "Efectivo");
                     if (!coord.PuedeAnularPendiente || coord.PuedeIniciarNuevoCobro)
                         throw new Exception("Con referencia incierta debía poder anularse y no iniciar un cobro nuevo.");
                     AssertLanza<InvalidOperationException>(() => coord.VolverASeleccion());
 
+                    // Secuencia real de la ventana: ResultadoIncierto -> IniciarGuardado (EnCurso) -> RegistrarAnulacion -> Selección
+                    coord.IniciarGuardado(ref1, "Anulando en el servidor...");
+                    if (coord.EstadoActual != EstadoInterfazCobro.EnCurso)
+                        throw new Exception("IniciarGuardado debía pasar a EnCurso.");
+
                     coord.RegistrarAnulacion("Cobro pendiente anulado.");
                     if (coord.EstadoActual != EstadoInterfazCobro.Seleccion || coord.PuedeAnularPendiente ||
-                        !coord.PuedeIniciarNuevoCobro || coord.UltimoResumen != null || coord.ReferenciaIncierta != null)
-                        throw new Exception("Tras la anulación el coordinador no quedó en Selección limpia.");
+                        !coord.PuedeIniciarNuevoCobro || !coord.ControlesEdicionHabilitados ||
+                        coord.UltimoResumen != null || coord.ReferenciaIncierta != null || coord.MedioPagoSeleccionado != null)
+                        throw new Exception("Tras EnCurso -> RegistrarAnulacion el coordinador no quedó en Selección limpia.");
+
+                    // También sigue permitida la transición directa desde ResultadoIncierto
+                    coord.RegistrarResultadoIncierto(CobroReferencia.GenerarNueva(), "Segunda incierta.");
+                    coord.RegistrarAnulacion("Anulada desde ResultadoIncierto.");
+                    if (coord.EstadoActual != EstadoInterfazCobro.Seleccion || !coord.PuedeIniciarNuevoCobro)
+                        throw new Exception("Tras ResultadoIncierto -> RegistrarAnulacion no quedó en Selección.");
+
+                    // Desde Confirmado no se permite anular
+                    coord.RegistrarConfirmado(new ComprobanteInterno { IdPago = 5, Folio = FolioComprobante.Formatear(5), MedioPago = "Tarjeta" }, false);
+                    AssertLanza<InvalidOperationException>(() => coord.RegistrarAnulacion("No debe anular confirmado."));
 
                     ControlReintentoCobro sinPendiente = new ControlReintentoCobro(new RegistroReferenciasCobroPendientes());
                     AssertLanza<InvalidOperationException>(() => sinPendiente.AnularPendienteEnServidor(new Miembro_Conexion("Data Source=.;Initial Catalog=x;Integrated Security=True"), 30, "Motivo de prueba"));
@@ -655,12 +857,144 @@ namespace Gym_System.Tests
                     if (ComprobanteInterno.DesdePagoRegistrado(sinMedio) != null)
                         throw new Exception("Se fabricó un comprobante para un pago sin MedioPago ni FolioComprobante.");
                 });
+
+                // 9. Bloqueante #1 (en memoria / WPF STA): ningún manejador async void de PagoButWindow deja escapar excepciones (#43)
+                Ejecutar(resultados, "PagoButWindow (#43 #1): ningún manejador async void deja escapar excepciones no controladas", () =>
+                {
+                    Autorizacion.ConfigurarValidadorOperador(id => new OperadorResumen(
+                        id, "recep.ui", "Recepcion UI", RolOperador.Recepcion, true, false, reloj));
+                    OperadorAutenticado opUi = new OperadorAutenticado(3L, "recep.ui", "Recepcion UI", RolOperador.Recepcion, reloj);
+                    using (SesionOperador.UsarContextoTemporal(opUi, reloj))
+                    {
+                        EjecutarEnStaConDispatcher((registrarErrorNoControlado) =>
+                        {
+                            RegistroReferenciasCobroPendientes reg = new RegistroReferenciasCobroPendientes();
+                            ControlReintentoCobro ctrl = new ControlReintentoCobro(reg);
+                            DateTime fecha = new DateTime(2026, 8, 10);
+                            bool ep;
+                            ctrl.ObtenerOReutilizarReferenciaUnicaPorSocio(77, 1, fecha, 500m, out ep);
+                            ctrl.GuardarContextoPendiente(77, 1, fecha, 500m, "Efectivo",
+                                new InstantaneaPlanMostrado("Plan Mensual", 500m, 1, "Meses", fecha, fecha.AddMonths(1)));
+
+                            bool lanzarEnMensaje = false;
+                            PagoButWindow win = new PagoButWindow(
+                                77,
+                                ctrl,
+                                () => new Miembro_Conexion(connNoSql),
+                                () => new Membresias_conexion(connNoSql),
+                                (msg, title, btn, img) =>
+                                {
+                                    if (lanzarEnMensaje)
+                                        throw new InvalidOperationException("Fallo simulado en cuadro de diálogo");
+                                    return MessageBoxResult.Yes;
+                                });
+
+                            if (win.Coordinador.EstadoActual != EstadoInterfazCobro.ResultadoIncierto)
+                                throw new Exception("La ventana con pendiente debía iniciar en ResultadoIncierto.");
+
+                            // 1) Forzar excepción antes del try interno en btnAnularPendiente_Click (MessageBox falla)
+                            lanzarEnMensaje = true;
+                            win.btnAnularPendiente.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                            EsperarFinCobroEnDispatcher(win, 5000);
+                            if (win.CobroEnCurso)
+                                throw new Exception("CobroEnCurso quedó bloqueado tras error inesperado en btnAnularPendiente_Click.");
+
+                            // 2) Forzar excepción en regPagoButton_Click (MessageBox falla en validación previa)
+                            win.btnConfirmarCobro.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                            EsperarFinCobroEnDispatcher(win, 5000);
+                            if (win.CobroEnCurso)
+                                throw new Exception("CobroEnCurso quedó bloqueado tras error inesperado en regPagoButton_Click.");
+
+                            // 3) Forzar fallo en btnVerificarCobro_Click (conexión no alcanzable)
+                            lanzarEnMensaje = false;
+                            win.btnVerificarCobro.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                            EsperarFinCobroEnDispatcher(win, 10000);
+                            if (win.CobroEnCurso)
+                                throw new Exception("CobroEnCurso quedó bloqueado tras error en btnVerificarCobro_Click.");
+                        });
+                    }
+                });
             }
             finally
             {
                 MedioPagoCatalogo.RestablecerPorDefecto();
                 RegistroReferenciasCobroPendientes.Aplicacion.LimpiarTodo();
                 SesionOperador.Cerrar();
+                SesionOperador.RestablecerRelojPorDefecto();
+                Autorizacion.RestablecerValidadorPorDefecto();
+            }
+
+            return resultados;
+        }
+
+        /// <summary>
+        /// Bloqueante #1 (ronda 1 de #43): base con la 005 actual aplicada pero SIN la 007 (actualización parcial).
+        /// Sin dbo.ReferenciasCobroEmitidas no puede validarse la titularidad, así que la anulación debe fallar
+        /// con EsquemaIncompletoException sin escribir anulaciones ni auditoría (antes del arreglo se insertaba).
+        /// </summary>
+        public static List<ComprobanteTestResultado> EjecutarPruebasEsquemaSin007(
+            string adminConnectionString,
+            string runtimeConnectionString,
+            long operadorId,
+            long idSocioA,
+            long idSocioB)
+        {
+            List<ComprobanteTestResultado> resultados = new List<ComprobanteTestResultado>();
+            DateTime relojUtc = new DateTime(2026, 8, 10, 16, 0, 0, DateTimeKind.Utc);
+            SesionOperador.ConfigurarRelojUtc(() => relojUtc);
+            Autorizacion.ConfigurarValidadorOperador(id =>
+                new OperadorResumen(id, "recep.upg005", "Recepcion Upgrade 005", RolOperador.Recepcion, true, false, relojUtc));
+            OperadorAutenticado op = new OperadorAutenticado(
+                operadorId, "recep.upg005", "Recepcion Upgrade 005", RolOperador.Recepcion, relojUtc);
+
+            try
+            {
+                using (SesionOperador.UsarContextoTemporal(op, relojUtc))
+                {
+                    Ejecutar(resultados, "SQL Bloqueante #1 (#43 r1): con 005 sin 007, AnularReferenciaPendiente falla con EsquemaIncompletoException (ni el titular ni otro socio anulan) sin escribir anulación ni auditoría", () =>
+                    {
+                        Miembro_Conexion miembros = new Miembro_Conexion(runtimeConnectionString);
+                        long anuladasAntes;
+                        long auditAntes;
+                        using (SqlConnection conn = new SqlConnection(adminConnectionString))
+                        {
+                            conn.Open();
+                            if (EjecutarEscalarLong(conn, "SELECT CASE WHEN OBJECT_ID(N'dbo.ReferenciasCobroAnuladas', N'U') IS NOT NULL AND OBJECT_ID(N'dbo.ReferenciasCobroEmitidas', N'U') IS NULL THEN 1 ELSE 0 END;") != 1)
+                            {
+                                throw new Exception("Fixture inválida: se esperaba la 005 aplicada sin la 007.");
+                            }
+
+                            anuladasAntes = EjecutarEscalarLong(conn, "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroAnuladas;");
+                            auditAntes = EjecutarEscalarLong(conn, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'COBRO_ANULAR_REFERENCIA';");
+                        }
+
+                        string refA = "ref-sin007-a-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                        // El registro de titularidad no puede persistirse sin la 007 (el cobro sigue funcionando)
+                        miembros.RegistrarReferenciaPendiente(idSocioA, refA);
+
+                        EsquemaIncompletoException exCruzada = null;
+                        try { miembros.AnularReferenciaPendiente(idSocioB, refA, "Anulacion cruzada sin 007"); }
+                        catch (EsquemaIncompletoException ex) { exCruzada = ex; }
+                        if (exCruzada == null)
+                            throw new Exception("La anulación cruzada (socio B sobre la referencia de A) con 005 sin 007 no falló con EsquemaIncompletoException.");
+                        if (exCruzada.MigracionRequerida != "007_anulacion_titularidad.sql" || exCruzada.Message.IndexOf("007_anulacion_titularidad.sql", StringComparison.Ordinal) < 0)
+                            throw new Exception("El mensaje de esquema incompleto no indica la migración 007: " + exCruzada.Message);
+
+                        AssertLanza<EsquemaIncompletoException>(() => miembros.AnularReferenciaPendiente(idSocioA, refA, "Anulacion del titular sin 007"));
+
+                        using (SqlConnection conn = new SqlConnection(adminConnectionString))
+                        {
+                            conn.Open();
+                            long anuladasDespues = EjecutarEscalarLong(conn, "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroAnuladas;");
+                            long auditDespues = EjecutarEscalarLong(conn, "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'COBRO_ANULAR_REFERENCIA';");
+                            if (anuladasDespues != anuladasAntes || auditDespues != auditAntes)
+                                throw new Exception("Con esquema incompleto se escribieron anulaciones (" + anuladasAntes + "->" + anuladasDespues + ") o auditoría (" + auditAntes + "->" + auditDespues + ").");
+                        }
+                    });
+                }
+            }
+            finally
+            {
                 SesionOperador.RestablecerRelojPorDefecto();
                 Autorizacion.RestablecerValidadorPorDefecto();
             }
@@ -1184,11 +1518,12 @@ namespace Gym_System.Tests
                         DateTime fecha = new DateTime(2026, 8, 10, 14, 0, 0);
                         ResumenCobro resumen = miembrosRuntime.PrepararResumenCobro(idSocioAnticipado, idPlanQuincenal, fecha);
 
-                        // Intento en efectivo (camino de la ventana): pendiente + contexto; la transacción se revirtió (sin pago)
+                        // Intento en efectivo (camino de la ventana): pendiente + contexto + titularidad registrada en servidor; la transacción se revirtió (sin pago)
                         bool eraPend;
                         string refEfectivoRevertido = ventana.ObtenerOReutilizarReferenciaUnicaPorSocio(
                             idSocioAnticipado, idPlanQuincenal, fecha, resumen.PrecioPlan, out eraPend);
                         ventana.GuardarContextoPendiente(idSocioAnticipado, idPlanQuincenal, fecha, resumen.PrecioPlan, "Efectivo", resumen.CrearInstantaneaPlan());
+                        miembrosRuntime.RegistrarReferenciaPendiente(idSocioAnticipado, refEfectivoRevertido);
 
                         // Mientras siga pendiente no se puede generar otra referencia (otro plan/medio)
                         AssertLanza<InvalidOperationException>(() =>
@@ -1302,8 +1637,8 @@ namespace Gym_System.Tests
                         }
                     });
 
-                    // SQL 12 (Bloqueante #2 / Issue #35): RCSI activado + transacción abierta concurrente
-                    Ejecutar(resultados, "SQL Bloqueante #2 (#35): Con RCSI activado y transacción abierta, ObtenerPagoPorReferencia y VerificarPagoPendiente esperan y devuelven el pago confirmado", () =>
+                    // SQL 12 (Bloqueante #2 / Issue #35 + Menor #1 de #43): RCSI activado mediante camino REAL de cobro
+                    Ejecutar(resultados, "SQL Bloqueante #2 (#35/#43): Con RCSI y cobro real en curso, ObtenerPagoPorReferencia y VerificarPagoPendiente esperan y devuelven el pago confirmado", () =>
                     {
                         using (SesionOperador.UsarContextoTemporal(opRcsi, relojUtc))
                         {
@@ -1321,29 +1656,27 @@ namespace Gym_System.Tests
 
                             Miembro_Conexion rcsiClient = new Miembro_Conexion(rcsiRuntimeConnectionString);
 
-                            // Caso A: Transacción concurrente ya insertó en dbo.Pagos (sin COMMIT todavía) bajo RCSI.
+                            // Caso A: Cobro REAL (RegistrarPago) pausado en AuditoriaOperaciones (ya ejecutó INSERT INTO dbo.Pagos sin COMMIT) bajo RCSI.
+                            DateTime fechaA = new DateTime(2026, 8, 10, 13, 0, 0);
+                            ResumenCobro resA = rcsiClient.PrepararResumenCobro(idSocioRcsi, idPlanRcsi, fechaA);
                             string refRcsiA = CobroReferencia.GenerarNueva();
-                            using (SqlConnection txConn = new SqlConnection(rcsiAdminConnectionString))
+                            rcsiClient.RegistrarReferenciaPendiente(idSocioRcsi, refRcsiA);
+                            Task<bool> tareaCobroA;
+                            Task<PagoRegistrado> tareaConsulta;
+                            using (SqlConnection holdAuditConn = new SqlConnection(rcsiAdminConnectionString))
                             {
-                                txConn.Open();
-                                long spidTx = EjecutarEscalarLong(txConn, "SELECT CAST(@@SPID AS BIGINT);");
-                                using (SqlTransaction tx = txConn.BeginTransaction())
+                                holdAuditConn.Open();
+                                long spidHoldAudit = EjecutarEscalarLong(holdAuditConn, "SELECT CAST(@@SPID AS BIGINT);");
+                                using (SqlTransaction txHold = holdAuditConn.BeginTransaction())
                                 {
-                                    using (SqlCommand cmdIns = new SqlCommand(@"
-                                        INSERT INTO dbo.Pagos
-                                            (IdMembresia, IdMiembro, Fecha, Monto, ReferenciaOperacion, NombreSocioHistorico,
-                                             NombrePlanHistorico, PrecioPlanHistorico, DuracionPlanHistorico, UnidadDuracionHistorico,
-                                             MedioPago, OperadorId, OperadorUsuario, OperadorNombreHistorico)
-                                        VALUES
-                                            (@P, @M, '2026-08-10T13:00:00', 500.00, @Ref, N'Socio RCSI', N'Plan RCSI', 500.00, 1, N'Meses',
-                                             N'Efectivo', @Op, N'recep.sql.comp', N'Recepcion SQL Comprobantes');", txConn, tx))
+                                    using (SqlCommand cmdHold = new SqlCommand("SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WITH (TABLOCKX);", holdAuditConn, txHold))
                                     {
-                                        cmdIns.Parameters.AddWithValue("@P", idPlanRcsi);
-                                        cmdIns.Parameters.AddWithValue("@M", idSocioRcsi);
-                                        cmdIns.Parameters.AddWithValue("@Ref", refRcsiA);
-                                        cmdIns.Parameters.AddWithValue("@Op", rcsiOperadorId);
-                                        cmdIns.ExecuteNonQuery();
+                                        cmdHold.ExecuteScalar();
                                     }
+
+                                    tareaCobroA = Task.Run(() => rcsiClient.RegistrarPago(
+                                        idSocioRcsi, idPlanRcsi, fechaA, resA.PrecioPlan, refRcsiA, "Efectivo", resA.CrearInstantaneaPlan()));
+                                    long spidCobroA = EsperarSpidBloqueadoPor(rcsiAdminConnectionString, spidHoldAudit, tareaCobroA, "RegistrarPago pausado en AuditoriaOperaciones bajo RCSI");
 
                                     // Demostrar que una lectura normal SIN READCOMMITTEDLOCK devuelve 0 bajo RCSI (el bug original)
                                     using (SqlConnection snapConn = new SqlConnection(rcsiAdminConnectionString))
@@ -1354,69 +1687,67 @@ namespace Gym_System.Tests
                                             throw new Exception("Bajo RCSI una lectura sin READCOMMITTEDLOCK debía ver 0 filas antes de COMMIT.");
                                     }
 
-                                    // ObtenerPagoPorReferencia usa WITH (READCOMMITTEDLOCK): debe BLOQUEARSE esperando el COMMIT
-                                    Task<PagoRegistrado> tareaConsulta = Task.Run(() => rcsiClient.ObtenerPagoPorReferencia(refRcsiA));
-                                    EsperarBloqueoConstatado(rcsiAdminConnectionString, spidTx, tareaConsulta, "ObtenerPagoPorReferencia bajo RCSI");
+                                    // ObtenerPagoPorReferencia usa WITH (READCOMMITTEDLOCK): debe BLOQUEARSE directamente sobre spidCobroA
+                                    tareaConsulta = Task.Run(() => rcsiClient.ObtenerPagoPorReferencia(refRcsiA));
+                                    EsperarSpidBloqueadoPor(rcsiAdminConnectionString, spidCobroA, tareaConsulta, "ObtenerPagoPorReferencia esperando a RegistrarPago bajo RCSI");
 
-                                    tx.Commit();
-
-                                    if (!tareaConsulta.Wait(5000))
-                                        throw new Exception("ObtenerPagoPorReferencia no completó tras COMMIT de la transacción concurrente.");
-
-                                    PagoRegistrado encontrado = tareaConsulta.Result;
-                                    if (encontrado == null || encontrado.ReferenciaOperacion != refRcsiA || string.IsNullOrWhiteSpace(encontrado.FolioComprobante))
-                                        throw new Exception("ObtenerPagoPorReferencia devolvió vacío o incompleto tras el COMMIT bajo RCSI.");
+                                    txHold.Commit();
                                 }
                             }
 
-                            // Caso B: Transacción concurrente tiene UPDLOCK en dbo.Miembros (pasos 1..4 de RegistrarPago, aún antes del INSERT en Pagos)
+                            if (!tareaCobroA.Wait(10000) || !tareaCobroA.Result)
+                                throw new Exception("RegistrarPago real en Caso A RCSI no completó exitosamente.");
+                            if (!tareaConsulta.Wait(10000))
+                                throw new Exception("ObtenerPagoPorReferencia no completó tras COMMIT de RegistrarPago bajo RCSI.");
+
+                            PagoRegistrado encontrado = tareaConsulta.Result;
+                            if (encontrado == null || encontrado.ReferenciaOperacion != refRcsiA || string.IsNullOrWhiteSpace(encontrado.FolioComprobante))
+                                throw new Exception("ObtenerPagoPorReferencia devolvió vacío o incompleto tras el COMMIT bajo RCSI.");
+
+                            // Caso B: Cobro REAL (RegistrarPago) pausado en dbo.Membresias (ya tomó UPDLOCK en dbo.Miembros, aún antes del INSERT en Pagos)
+                            DateTime fechaB = new DateTime(2026, 8, 10, 13, 5, 0);
+                            ResumenCobro resB = rcsiClient.PrepararResumenCobro(idSocioRcsi, idPlanRcsi, fechaB);
                             string refRcsiB = CobroReferencia.GenerarNueva();
-                            using (SqlConnection txConn = new SqlConnection(rcsiAdminConnectionString))
+                            rcsiClient.RegistrarReferenciaPendiente(idSocioRcsi, refRcsiB);
+                            Task<bool> tareaCobroB;
+                            Task<PagoRegistrado> tareaVerif;
+                            using (SqlConnection holdPlanConn = new SqlConnection(rcsiAdminConnectionString))
                             {
-                                txConn.Open();
-                                long spidTx = EjecutarEscalarLong(txConn, "SELECT CAST(@@SPID AS BIGINT);");
-                                using (SqlTransaction tx = txConn.BeginTransaction())
+                                holdPlanConn.Open();
+                                long spidHoldPlan = EjecutarEscalarLong(holdPlanConn, "SELECT CAST(@@SPID AS BIGINT);");
+                                using (SqlTransaction txHold = holdPlanConn.BeginTransaction())
                                 {
-                                    using (SqlCommand cmdLock = new SqlCommand("SELECT Id FROM dbo.Miembros WITH (UPDLOCK, ROWLOCK) WHERE Id = @M;", txConn, tx))
+                                    using (SqlCommand cmdHold = new SqlCommand("SELECT id FROM dbo.Membresias WITH (XLOCK, ROWLOCK) WHERE id = @P;", holdPlanConn, txHold))
                                     {
-                                        cmdLock.Parameters.AddWithValue("@M", idSocioRcsi);
-                                        cmdLock.ExecuteScalar();
+                                        cmdHold.Parameters.AddWithValue("@P", idPlanRcsi);
+                                        cmdHold.ExecuteScalar();
                                     }
 
-                                    // VerificarPagoPendiente adquiere UPDLOCK en Miembros + READCOMMITTEDLOCK en Pagos: espera incluso antes del INSERT
-                                    Task<PagoRegistrado> tareaVerif = Task.Run(() => rcsiClient.VerificarPagoPendiente(idSocioRcsi, refRcsiB));
-                                    EsperarBloqueoConstatado(rcsiAdminConnectionString, spidTx, tareaVerif, "VerificarPagoPendiente bajo RCSI (UPDLOCK del socio)");
+                                    tareaCobroB = Task.Run(() => rcsiClient.RegistrarPago(
+                                        idSocioRcsi, idPlanRcsi, fechaB, resB.PrecioPlan, refRcsiB, "Tarjeta", resB.CrearInstantaneaPlan()));
+                                    long spidCobroB = EsperarSpidBloqueadoPor(rcsiAdminConnectionString, spidHoldPlan, tareaCobroB, "RegistrarPago pausado en Membresias (con UPDLOCK en Miembros)");
 
-                                    using (SqlCommand cmdIns = new SqlCommand(@"
-                                        INSERT INTO dbo.Pagos
-                                            (IdMembresia, IdMiembro, Fecha, Monto, ReferenciaOperacion, NombreSocioHistorico,
-                                             NombrePlanHistorico, PrecioPlanHistorico, DuracionPlanHistorico, UnidadDuracionHistorico,
-                                             MedioPago, OperadorId, OperadorUsuario, OperadorNombreHistorico)
-                                        VALUES
-                                            (@P, @M, '2026-08-10T13:05:00', 500.00, @Ref, N'Socio RCSI', N'Plan RCSI', 500.00, 1, N'Meses',
-                                             N'Tarjeta', @Op, N'recep.sql.comp', N'Recepcion SQL Comprobantes');", txConn, tx))
-                                    {
-                                        cmdIns.Parameters.AddWithValue("@P", idPlanRcsi);
-                                        cmdIns.Parameters.AddWithValue("@M", idSocioRcsi);
-                                        cmdIns.Parameters.AddWithValue("@Ref", refRcsiB);
-                                        cmdIns.Parameters.AddWithValue("@Op", rcsiOperadorId);
-                                        cmdIns.ExecuteNonQuery();
-                                    }
+                                    // VerificarPagoPendiente adquiere UPDLOCK en Miembros: debe esperar directamente a spidCobroB incluso antes del INSERT en Pagos
+                                    tareaVerif = Task.Run(() => rcsiClient.VerificarPagoPendiente(idSocioRcsi, refRcsiB));
+                                    EsperarSpidBloqueadoPor(rcsiAdminConnectionString, spidCobroB, tareaVerif, "VerificarPagoPendiente esperando UPDLOCK de RegistrarPago bajo RCSI");
 
-                                    tx.Commit();
-
-                                    if (!tareaVerif.Wait(5000))
-                                        throw new Exception("VerificarPagoPendiente no completó tras COMMIT bajo RCSI.");
-
-                                    PagoRegistrado encontradoB = tareaVerif.Result;
-                                    if (encontradoB == null || encontradoB.ReferenciaOperacion != refRcsiB || encontradoB.MedioPago != "Tarjeta")
-                                        throw new Exception("VerificarPagoPendiente no devolvió el pago recién confirmado tras esperar el bloqueo del socio bajo RCSI.");
+                                    txHold.Commit();
                                 }
                             }
+
+                            if (!tareaCobroB.Wait(10000) || !tareaCobroB.Result)
+                                throw new Exception("RegistrarPago real en Caso B RCSI no completó exitosamente.");
+                            if (!tareaVerif.Wait(10000))
+                                throw new Exception("VerificarPagoPendiente no completó tras COMMIT bajo RCSI.");
+
+                            PagoRegistrado encontradoB = tareaVerif.Result;
+                            if (encontradoB == null || encontradoB.ReferenciaOperacion != refRcsiB || encontradoB.MedioPago != "Tarjeta")
+                                throw new Exception("VerificarPagoPendiente no devolvió el pago recién confirmado tras esperar el bloqueo del socio bajo RCSI.");
                         }
                     });
-                    // SQL 15 (Ronda 2): anulación concurrente con un cobro en curso bajo RCSI
-                    Ejecutar(resultados, "SQL Anulación (#35): con RCSI y un cobro en curso con la misma referencia, la anulación espera el COMMIT y no deja pago y anulación a la vez", () =>
+
+                    // SQL 15 (Menor #1 de #43): anulación concurrente con LOS TRES caminos REALES de cobro bajo RCSI (RegistrarPago, RegistrarPagoIdempotente, RegistrarPagoHistorial)
+                    Ejecutar(resultados, "SQL Anulación RCSI (#43): los tres caminos reales de cobro (incluido RegistrarPagoHistorial) bloquean a AnularReferenciaPendiente por UPDLOCK en Miembros", () =>
                     {
                         using (SesionOperador.UsarContextoTemporal(opRcsi, relojUtc))
                         {
@@ -1430,119 +1761,515 @@ namespace Gym_System.Tests
                             }
 
                             Miembro_Conexion rcsiClient = new Miembro_Conexion(rcsiRuntimeConnectionString);
-                            string refC = CobroReferencia.GenerarNueva();
-                            Task<ResultadoAnulacionReferencia> tareaAnular;
-                            using (SqlConnection txConn = new SqlConnection(rcsiAdminConnectionString))
+                            string[] caminos = new[] { "RegistrarPago", "RegistrarPagoIdempotente", "RegistrarPagoHistorial" };
+                            for (int i = 0; i < caminos.Length; i++)
                             {
-                                txConn.Open();
-                                long spidTx = EjecutarEscalarLong(txConn, "SELECT CAST(@@SPID AS BIGINT);");
-                                using (SqlTransaction tx = txConn.BeginTransaction())
+                                string camino = caminos[i];
+                                DateTime fechaCamino = new DateTime(2026, 8, 10, 13, 20 + i, 0);
+                                ResumenCobro resumenCamino = rcsiClient.PrepararResumenCobro(idSocioRcsi, idPlanRcsi, fechaCamino);
+                                string refC = CobroReferencia.GenerarNueva();
+                                rcsiClient.RegistrarReferenciaPendiente(idSocioRcsi, refC);
+
+                                Task tareaCobro;
+                                Task<ResultadoAnulacionReferencia> tareaAnular;
+                                using (SqlConnection holdPlanConn = new SqlConnection(rcsiAdminConnectionString))
                                 {
-                                    // Cobro en curso: ya insertó el pago con refC, sin COMMIT (no toma el UPDLOCK del socio,
-                                    // para que la espera dependa de la lectura bloqueante de dbo.Pagos de la anulación)
-                                    using (SqlCommand cmdIns = new SqlCommand(@"
-                                        INSERT INTO dbo.Pagos
-                                            (IdMembresia, IdMiembro, Fecha, Monto, ReferenciaOperacion, NombreSocioHistorico,
-                                             NombrePlanHistorico, PrecioPlanHistorico, DuracionPlanHistorico, UnidadDuracionHistorico,
-                                             MedioPago, OperadorId, OperadorUsuario, OperadorNombreHistorico)
-                                        VALUES
-                                            (@P, @M, '2026-08-10T13:20:00', 500.00, @Ref, N'Socio RCSI', N'Plan RCSI', 500.00, 1, N'Meses',
-                                             N'Efectivo', @Op, N'recep.sql.comp', N'Recepcion SQL Comprobantes');", txConn, tx))
+                                    holdPlanConn.Open();
+                                    long spidHoldPlan = EjecutarEscalarLong(holdPlanConn, "SELECT CAST(@@SPID AS BIGINT);");
+                                    using (SqlTransaction txHold = holdPlanConn.BeginTransaction())
                                     {
-                                        cmdIns.Parameters.AddWithValue("@P", idPlanRcsi);
-                                        cmdIns.Parameters.AddWithValue("@M", idSocioRcsi);
-                                        cmdIns.Parameters.AddWithValue("@Ref", refC);
-                                        cmdIns.Parameters.AddWithValue("@Op", rcsiOperadorId);
-                                        cmdIns.ExecuteNonQuery();
+                                        // Bloquea SOLO dbo.Membresias: el cobro real toma primero UPDLOCK en dbo.Miembros y se detiene
+                                        // aquí ANTES de insertar en dbo.Pagos. Si perdiera UPDLOCK en Miembros, Anular no se bloquearía.
+                                        using (SqlCommand cmdHold = new SqlCommand("SELECT id FROM dbo.Membresias WITH (XLOCK, ROWLOCK) WHERE id = @P;", holdPlanConn, txHold))
+                                        {
+                                            cmdHold.Parameters.AddWithValue("@P", idPlanRcsi);
+                                            cmdHold.ExecuteScalar();
+                                        }
+
+                                        if (camino == "RegistrarPago")
+                                        {
+                                            tareaCobro = Task.Run(() =>
+                                            {
+                                                if (!rcsiClient.RegistrarPago(idSocioRcsi, idPlanRcsi, fechaCamino, resumenCamino.PrecioPlan, refC, "Efectivo", resumenCamino.CrearInstantaneaPlan()))
+                                                    throw new Exception("RegistrarPago devolvió false.");
+                                            });
+                                        }
+                                        else if (camino == "RegistrarPagoIdempotente")
+                                        {
+                                            tareaCobro = Task.Run(() =>
+                                            {
+                                                ResultadoRegistroPago res = rcsiClient.RegistrarPagoIdempotente(
+                                                    SolicitudCobro.CrearConfirmada(resumenCamino, "Tarjeta", refC));
+                                                if (!res.Exitoso)
+                                                    throw new Exception("RegistrarPagoIdempotente devolvió Exitoso=false.");
+                                            });
+                                        }
+                                        else
+                                        {
+                                            tareaCobro = Task.Run(() =>
+                                            {
+                                                if (!rcsiClient.RegistrarPagoHistorial(idPlanRcsi, fechaCamino, resumenCamino.PrecioPlan, idSocioRcsi, refC, "Transferencia"))
+                                                    throw new Exception("RegistrarPagoHistorial devolvió false.");
+                                            });
+                                        }
+
+                                        long spidCobro = EsperarSpidBloqueadoPor(rcsiAdminConnectionString, spidHoldPlan, tareaCobro, camino + " pausado en Membresias bajo RCSI");
+
+                                        tareaAnular = Task.Run(() => rcsiClient.AnularReferenciaPendiente(idSocioRcsi, refC, "Cambio a otro medio (" + camino + ")"));
+                                        EsperarSpidBloqueadoPor(rcsiAdminConnectionString, spidCobro, tareaAnular, "AnularReferenciaPendiente esperando UPDLOCK de " + camino + " bajo RCSI");
+
+                                        txHold.Commit();
                                     }
-
-                                    tareaAnular = Task.Run(() => rcsiClient.AnularReferenciaPendiente(idSocioRcsi, refC, "Cambio a tarjeta"));
-                                    EsperarBloqueoConstatado(rcsiAdminConnectionString, spidTx, tareaAnular, "AnularReferenciaPendiente bajo RCSI");
-                                    tx.Commit();
                                 }
-                            }
 
-                            if (!tareaAnular.Wait(10000))
-                                throw new Exception("La anulación no terminó tras el COMMIT del cobro concurrente.");
-
-                            ResultadoAnulacionReferencia r = tareaAnular.Result;
-                            if (r.Estado != EstadoAnulacionReferencia.YaRegistrado || r.PagoExistente == null || r.PagoExistente.ReferenciaOperacion != refC)
-                                throw new Exception("La anulación concurrente no detectó el cobro confirmado (estado " + r.Estado + ").");
-
-                            using (SqlConnection c = new SqlConnection(rcsiAdminConnectionString))
-                            {
-                                c.Open();
-                                long pagos = EjecutarEscalarLong(c, "SELECT COUNT_BIG(*) FROM dbo.Pagos WHERE ReferenciaOperacion = @Ref;", new SqlParameter("@Ref", refC));
-                                long anuladas = EjecutarEscalarLong(c, "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion = @Ref;", new SqlParameter("@Ref", refC));
-                                if (pagos != 1 || anuladas != 0)
-                                    throw new Exception("Estado inconsistente tras anulación concurrente: pagos=" + pagos + ", anulaciones=" + anuladas + ".");
-                            }
-                        }
-                    });
-
-                    // SQL 16 (Ronda 2): cobro concurrente con una anulación en curso bajo RCSI
-                    Ejecutar(resultados, "SQL Anulación (#35): con RCSI y una anulación en curso, el cobro con esa referencia espera el COMMIT y se rechaza sin insertar pago", () =>
-                    {
-                        using (SesionOperador.UsarContextoTemporal(opRcsi, relojUtc))
-                        {
-                            long idPlanRcsi;
-                            long idSocioRcsi;
-                            using (SqlConnection c = new SqlConnection(rcsiAdminConnectionString))
-                            {
-                                c.Open();
-                                idPlanRcsi = EjecutarEscalarLong(c, "SELECT TOP 1 id FROM dbo.Membresias;");
-                                idSocioRcsi = EjecutarEscalarLong(c, "SELECT TOP 1 id FROM dbo.Miembros;");
-                            }
-
-                            Miembro_Conexion rcsiClient = new Miembro_Conexion(rcsiRuntimeConnectionString);
-                            string refD = CobroReferencia.GenerarNueva();
-                            Task<ResultadoRegistroPago> tareaCobro;
-                            using (SqlConnection txConn = new SqlConnection(rcsiAdminConnectionString))
-                            {
-                                txConn.Open();
-                                long spidTx = EjecutarEscalarLong(txConn, "SELECT CAST(@@SPID AS BIGINT);");
-                                using (SqlTransaction tx = txConn.BeginTransaction())
-                                {
-                                    using (SqlCommand cmdIns = new SqlCommand(@"
-                                        INSERT INTO dbo.ReferenciasCobroAnuladas (ReferenciaOperacion, IdMiembro, Motivo, OperadorId, OperadorUsuario)
-                                        VALUES (@Ref, @M, N'Anulación en curso', @Op, N'recep.sql.comp');", txConn, tx))
-                                    {
-                                        cmdIns.Parameters.AddWithValue("@Ref", refD);
-                                        cmdIns.Parameters.AddWithValue("@M", idSocioRcsi);
-                                        cmdIns.Parameters.AddWithValue("@Op", rcsiOperadorId);
-                                        cmdIns.ExecuteNonQuery();
-                                    }
-
-                                    InstantaneaPlanMostrado snap = new InstantaneaPlanMostrado("Plan RCSI", 500.00m, 1, "Meses");
-                                    tareaCobro = Task.Run(() => rcsiClient.RegistrarPagoIdempotente(
-                                        new SolicitudCobro(idSocioRcsi, idPlanRcsi, refD, new DateTime(2026, 8, 10, 13, 30, 0), 500.00m, "Tarjeta", snap)));
-                                    EsperarBloqueoConstatado(rcsiAdminConnectionString, spidTx, tareaCobro, "RegistrarPagoIdempotente bajo RCSI");
-                                    tx.Commit();
-                                }
-                            }
-
-                            Exception errorCobro = null;
-                            try
-                            {
                                 if (!tareaCobro.Wait(10000))
-                                    throw new Exception("El cobro no terminó tras el COMMIT de la anulación concurrente.");
-                            }
-                            catch (AggregateException agg)
-                            {
-                                errorCobro = agg.GetBaseException();
-                            }
+                                    throw new Exception(camino + " no terminó tras liberar el plan.");
+                                if (!tareaAnular.Wait(10000))
+                                    throw new Exception("AnularReferenciaPendiente no terminó tras COMMIT de " + camino + ".");
 
-                            if (!(errorCobro is ReferenciaCobroAnuladaException))
-                                throw new Exception("El cobro concurrente con una anulación en curso no se rechazó con ReferenciaCobroAnuladaException (" +
-                                    (errorCobro == null ? "completó: " + tareaCobro.Result.Exitoso : errorCobro.GetType().Name + ": " + errorCobro.Message) + ").");
+                                ResultadoAnulacionReferencia r = tareaAnular.Result;
+                                if (r.Estado != EstadoAnulacionReferencia.YaRegistrado || r.PagoExistente == null || r.PagoExistente.ReferenciaOperacion != refC)
+                                    throw new Exception("Con " + camino + " la anulación concurrente no detectó el cobro confirmado (estado " + r.Estado + ").");
 
+                                using (SqlConnection c = new SqlConnection(rcsiAdminConnectionString))
+                                {
+                                    c.Open();
+                                    long pagos = EjecutarEscalarLong(c, "SELECT COUNT_BIG(*) FROM dbo.Pagos WHERE ReferenciaOperacion = @Ref;", new SqlParameter("@Ref", refC));
+                                    long anuladas = EjecutarEscalarLong(c, "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion = @Ref;", new SqlParameter("@Ref", refC));
+                                    if (pagos != 1 || anuladas != 0)
+                                        throw new Exception("Estado inconsistente tras " + camino + " concurrente: pagos=" + pagos + ", anulaciones=" + anuladas + ".");
+                                }
+                            }
+                        }
+                    });
+
+                    // SQL 16 (Menor #1 de #43): los tres caminos REALES de cobro concurrentes con una AnularReferenciaPendiente REAL en curso bajo RCSI
+                    Ejecutar(resultados, "SQL Anulación RCSI (#43): con AnularReferenciaPendiente real en curso, los tres caminos de cobro esperan el COMMIT y se rechazan sin insertar pago", () =>
+                    {
+                        using (SesionOperador.UsarContextoTemporal(opRcsi, relojUtc))
+                        {
+                            long idPlanRcsi;
+                            long idSocioRcsi;
                             using (SqlConnection c = new SqlConnection(rcsiAdminConnectionString))
                             {
                                 c.Open();
-                                long pagos = EjecutarEscalarLong(c, "SELECT COUNT_BIG(*) FROM dbo.Pagos WHERE ReferenciaOperacion = @Ref;", new SqlParameter("@Ref", refD));
-                                if (pagos != 0)
-                                    throw new Exception("Se insertó un pago con una referencia anulada de forma concurrente.");
+                                idPlanRcsi = EjecutarEscalarLong(c, "SELECT TOP 1 id FROM dbo.Membresias;");
+                                idSocioRcsi = EjecutarEscalarLong(c, "SELECT TOP 1 id FROM dbo.Miembros;");
                             }
+
+                            Miembro_Conexion rcsiClient = new Miembro_Conexion(rcsiRuntimeConnectionString);
+                            string[] caminos = new[] { "RegistrarPago", "RegistrarPagoIdempotente", "RegistrarPagoHistorial" };
+                            for (int i = 0; i < caminos.Length; i++)
+                            {
+                                string camino = caminos[i];
+                                DateTime fechaCamino = new DateTime(2026, 8, 10, 13, 30 + i, 0);
+                                ResumenCobro resumenCamino = rcsiClient.PrepararResumenCobro(idSocioRcsi, idPlanRcsi, fechaCamino);
+                                string refD = CobroReferencia.GenerarNueva();
+                                rcsiClient.RegistrarReferenciaPendiente(idSocioRcsi, refD);
+
+                                Task<ResultadoAnulacionReferencia> tareaAnular;
+                                Task tareaCobro;
+                                using (SqlConnection holdAuditConn = new SqlConnection(rcsiAdminConnectionString))
+                                {
+                                    holdAuditConn.Open();
+                                    long spidHoldAudit = EjecutarEscalarLong(holdAuditConn, "SELECT CAST(@@SPID AS BIGINT);");
+                                    using (SqlTransaction txHold = holdAuditConn.BeginTransaction())
+                                    {
+                                        // Bloquea SOLO dbo.AuditoriaOperaciones: AnularReferenciaPendiente real adquiere UPDLOCK en Miembros
+                                        // e inserta en dbo.ReferenciasCobroAnuladas antes de pausarse esperando auditoría.
+                                        using (SqlCommand cmdHold = new SqlCommand("SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WITH (TABLOCKX);", holdAuditConn, txHold))
+                                        {
+                                            cmdHold.ExecuteScalar();
+                                        }
+
+                                        tareaAnular = Task.Run(() => rcsiClient.AnularReferenciaPendiente(idSocioRcsi, refD, "Anulación real concurrente (" + camino + ")"));
+                                        long spidAnular = EsperarSpidBloqueadoPor(rcsiAdminConnectionString, spidHoldAudit, tareaAnular, "AnularReferenciaPendiente pausada en AuditoriaOperaciones");
+
+                                        if (camino == "RegistrarPago")
+                                        {
+                                            tareaCobro = Task.Run(() => rcsiClient.RegistrarPago(
+                                                idSocioRcsi, idPlanRcsi, fechaCamino, resumenCamino.PrecioPlan, refD, "Tarjeta", resumenCamino.CrearInstantaneaPlan()));
+                                        }
+                                        else if (camino == "RegistrarPagoIdempotente")
+                                        {
+                                            tareaCobro = Task.Run(() => rcsiClient.RegistrarPagoIdempotente(
+                                                SolicitudCobro.CrearConfirmada(resumenCamino, "Tarjeta", refD)));
+                                        }
+                                        else
+                                        {
+                                            tareaCobro = Task.Run(() => rcsiClient.RegistrarPagoHistorial(
+                                                idPlanRcsi, fechaCamino, resumenCamino.PrecioPlan, idSocioRcsi, refD, "Tarjeta"));
+                                        }
+
+                                        EsperarSpidBloqueadoPor(rcsiAdminConnectionString, spidAnular, tareaCobro, camino + " esperando a AnularReferenciaPendiente bajo RCSI");
+                                        txHold.Commit();
+                                    }
+                                }
+
+                                if (!tareaAnular.Wait(10000) || tareaAnular.Result.Estado != EstadoAnulacionReferencia.Anulada)
+                                    throw new Exception("AnularReferenciaPendiente real no completó con estado Anulada (" + camino + ").");
+
+                                Exception errorCobro = null;
+                                try
+                                {
+                                    if (!tareaCobro.Wait(10000))
+                                        throw new Exception(camino + " no terminó tras COMMIT de la anulación concurrente.");
+                                }
+                                catch (AggregateException agg)
+                                {
+                                    errorCobro = agg.GetBaseException();
+                                }
+
+                                if (!(errorCobro is ReferenciaCobroAnuladaException))
+                                    throw new Exception(camino + " concurrente con anulación real en curso no lanzó ReferenciaCobroAnuladaException (" +
+                                        (errorCobro == null ? "completó sin excepción" : errorCobro.GetType().Name + ": " + errorCobro.Message) + ").");
+
+                                using (SqlConnection c = new SqlConnection(rcsiAdminConnectionString))
+                                {
+                                    c.Open();
+                                    long pagos = EjecutarEscalarLong(c, "SELECT COUNT_BIG(*) FROM dbo.Pagos WHERE ReferenciaOperacion = @Ref;", new SqlParameter("@Ref", refD));
+                                    long anuladas = EjecutarEscalarLong(c, "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion = @Ref;", new SqlParameter("@Ref", refD));
+                                    if (pagos != 0 || anuladas != 1)
+                                        throw new Exception("Estado inconsistente tras " + camino + " concurrente con anulación: pagos=" + pagos + ", anulaciones=" + anuladas + ".");
+                                }
+                            }
+                        }
+                    });
+
+                    // SQL 17 (Bloqueante #1 de #43 — secuencia REAL de PagoButWindow en WPF STA contra SQL en vivo)
+                    Ejecutar(resultados, "SQL Bloqueante #1 (#43): PagoButWindow real recorre ResultadoIncierto -> clic anular -> EnCurso -> Anulada -> nuevo cobro con Tarjeta, y catch ReferenciaCobroAnuladaException desde EnCurso", () =>
+                    {
+                        EjecutarEnStaConDispatcher((registrarErrorNoControlado) =>
+                        {
+                            RegistroReferenciasCobroPendientes registroUi = new RegistroReferenciasCobroPendientes();
+                            ControlReintentoCobro ctrlUi = new ControlReintentoCobro(registroUi);
+                            DateTime fechaWin = new DateTime(2026, 8, 10, 15, 0, 0);
+                            ResumenCobro resPrevio = miembrosRuntime.PrepararResumenCobro(idSocioAnticipado, idPlanQuincenal, fechaWin);
+
+                            // 1) Preparar pendiente real en servidor (simula intento en efectivo revertido/incierto)
+                            bool ep1;
+                            string refWin1 = ctrlUi.ObtenerOReutilizarReferenciaUnicaPorSocio(
+                                idSocioAnticipado, idPlanQuincenal, fechaWin, resPrevio.PrecioPlan, out ep1);
+                            ctrlUi.GuardarContextoPendiente(
+                                idSocioAnticipado, idPlanQuincenal, fechaWin, resPrevio.PrecioPlan, "Efectivo", resPrevio.CrearInstantaneaPlan());
+                            miembrosRuntime.RegistrarReferenciaPendiente(idSocioAnticipado, refWin1);
+
+                            List<string> mensajesMostrados = new List<string>();
+                            PagoButWindow win = new PagoButWindow(
+                                idSocioAnticipado,
+                                ctrlUi,
+                                () => new Miembro_Conexion(runtimeConnectionString),
+                                () => new Membresias_conexion(runtimeConnectionString),
+                                (msg, title, btn, img) =>
+                                {
+                                    mensajesMostrados.Add(title + ": " + msg);
+                                    return btn == MessageBoxButton.YesNo ? MessageBoxResult.Yes : MessageBoxResult.OK;
+                                });
+
+                            if (win.Coordinador.EstadoActual != EstadoInterfazCobro.ResultadoIncierto ||
+                                win.panelIncierto.Visibility != Visibility.Visible ||
+                                !win.btnAnularPendiente.IsEnabled ||
+                                win.cmbMedioPago.IsEnabled ||
+                                win.btnRevisarResumen.IsEnabled)
+                            {
+                                throw new Exception("Al abrir con pendiente, PagoButWindow no quedó en ResultadoIncierto con anulación habilitada y edición bloqueada.");
+                            }
+
+                            // 2) Pulsar «Anular cobro pendiente» -> pasa síncronamente a EnCurso antes del await
+                            win.btnAnularPendiente.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                            if (!win.CobroEnCurso ||
+                                win.Coordinador.EstadoActual != EstadoInterfazCobro.EnCurso ||
+                                win.pbGuardando.Visibility != Visibility.Visible ||
+                                win.btnAnularPendiente.IsEnabled ||
+                                win.cmbMedioPago.IsEnabled)
+                            {
+                                throw new Exception("Tras pulsar «Anular cobro pendiente», PagoButWindow no entró a EnCurso con controles bloqueados.");
+                            }
+
+                            // 3) Esperar confirmación del servidor en el Dispatcher real
+                            EsperarFinCobroEnDispatcher(win, 15000);
+
+                            if (win.CobroEnCurso ||
+                                win.Coordinador.EstadoActual != EstadoInterfazCobro.Seleccion ||
+                                win.panelIncierto.Visibility != Visibility.Collapsed ||
+                                win.panelSeleccion.Visibility != Visibility.Visible ||
+                                !win.cmbMembresias.IsEnabled ||
+                                !win.cmbMedioPago.IsEnabled ||
+                                !win.datePickerPago.IsEnabled ||
+                                !win.btnRevisarResumen.IsEnabled ||
+                                win.cmbMedioPago.SelectedIndex != -1)
+                            {
+                                throw new Exception("Tras anulación confirmada en servidor, PagoButWindow quedó bloqueada (Estado=" +
+                                    win.Coordinador.EstadoActual + ", CobroEnCurso=" + win.CobroEnCurso +
+                                    ", panelIncierto=" + win.panelIncierto.Visibility + ", cmbMedioPago.IsEnabled=" + win.cmbMedioPago.IsEnabled +
+                                    ", Mensaje=" + win.Coordinador.MensajeEstado + ").");
+                            }
+
+                            // 3b) La anulación de la referencia original quedó persistida en SQL (para este socio y sin pago)
+                            using (SqlConnection connVerif = new SqlConnection(adminConnectionString))
+                            {
+                                connVerif.Open();
+                                long anulacionesRef1 = EjecutarEscalarLong(connVerif,
+                                    "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion = @Ref AND IdMiembro = @IdMiembro;",
+                                    new SqlParameter("@Ref", SqlDbType.NVarChar, 64) { Value = refWin1 },
+                                    new SqlParameter("@IdMiembro", SqlDbType.BigInt) { Value = idSocioAnticipado });
+                                long anulacionesRef1Total = EjecutarEscalarLong(connVerif,
+                                    "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion = @Ref;",
+                                    new SqlParameter("@Ref", SqlDbType.NVarChar, 64) { Value = refWin1 });
+                                long pagosRef1 = EjecutarEscalarLong(connVerif,
+                                    "SELECT COUNT_BIG(*) FROM dbo.Pagos WHERE ReferenciaOperacion = @Ref;",
+                                    new SqlParameter("@Ref", SqlDbType.NVarChar, 64) { Value = refWin1 });
+                                if (anulacionesRef1 != 1 || anulacionesRef1Total != 1 || pagosRef1 != 0)
+                                {
+                                    throw new Exception("La ventana pasó a Selección pero SQL no refleja la anulación de la referencia original " + refWin1 +
+                                        " (anulacionesSocio=" + anulacionesRef1 + ", anulacionesTotal=" + anulacionesRef1Total + ", pagos=" + pagosRef1 + ").");
+                                }
+                            }
+
+                            // 4) Cobro nuevo con Tarjeta desde la misma ventana ya desbloqueada
+                            List<Membresias_agregar> planesCombo = win.cmbMembresias.ItemsSource as List<Membresias_agregar>;
+                            if (planesCombo == null || planesCombo.Count == 0)
+                                throw new Exception("cmbMembresias quedó vacío tras anular.");
+                            win.cmbMembresias.SelectedItem = planesCombo.Find(p => p.id == idPlanQuincenal);
+                            win.cmbMedioPago.SelectedItem = "Tarjeta";
+                            win.datePickerPago.SelectedDate = fechaWin;
+
+                            win.btnRevisarResumen.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                            if (win.Coordinador.EstadoActual != EstadoInterfazCobro.Resumen || !win.btnConfirmarCobro.IsEnabled)
+                                throw new Exception("Tras anular no permitió preparar resumen para nuevo cobro con Tarjeta (Estado=" + win.Coordinador.EstadoActual + ").");
+
+                            win.btnConfirmarCobro.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                            if (!win.CobroEnCurso || win.Coordinador.EstadoActual != EstadoInterfazCobro.EnCurso)
+                                throw new Exception("El nuevo cobro con Tarjeta no pasó a EnCurso.");
+
+                            EsperarFinCobroEnDispatcher(win, 15000);
+                            if (win.CobroEnCurso ||
+                                win.Coordinador.EstadoActual != EstadoInterfazCobro.Confirmado ||
+                                win.Coordinador.ComprobanteConfirmado == null ||
+                                win.Coordinador.ComprobanteConfirmado.MedioPago != "Tarjeta" ||
+                                win.Coordinador.ComprobanteConfirmado.ReferenciaOperacion == refWin1)
+                            {
+                                throw new Exception("El nuevo cobro con Tarjeta tras anular no se confirmó correctamente (Estado=" +
+                                    win.Coordinador.EstadoActual + ", Mensaje=" + win.Coordinador.MensajeEstado + ").");
+                            }
+
+                            // 5) Secuencia real del catch (ReferenciaCobroAnuladaException) desde EnCurso en PagoButWindow
+                            RegistroReferenciasCobroPendientes reg2 = new RegistroReferenciasCobroPendientes();
+                            ControlReintentoCobro ctrl2 = new ControlReintentoCobro(reg2);
+                            DateTime fechaWin2 = new DateTime(2026, 8, 10, 15, 10, 0);
+                            ResumenCobro res2 = miembrosRuntime.PrepararResumenCobro(idSocioNuevo, idPlanMensual, fechaWin2);
+                            bool ep2;
+                            string refAnuladaExterna = ctrl2.ObtenerOReutilizarReferenciaUnicaPorSocio(
+                                idSocioNuevo, idPlanMensual, fechaWin2, res2.PrecioPlan, out ep2);
+                            ctrl2.GuardarContextoPendiente(
+                                idSocioNuevo, idPlanMensual, fechaWin2, res2.PrecioPlan, "Efectivo", res2.CrearInstantaneaPlan());
+                            miembrosRuntime.RegistrarReferenciaPendiente(idSocioNuevo, refAnuladaExterna);
+                            // Otro puesto o sesión anula esa referencia en el servidor antes de que esta ventana reintente
+                            miembrosRuntime.AnularReferenciaPendiente(idSocioNuevo, refAnuladaExterna, "Anulada desde otro puesto");
+
+                            PagoButWindow win2 = new PagoButWindow(
+                                idSocioNuevo,
+                                ctrl2,
+                                () => new Miembro_Conexion(runtimeConnectionString),
+                                () => new Membresias_conexion(runtimeConnectionString),
+                                (msg, title, btn, img) => MessageBoxResult.OK);
+
+                            // Verificar primero (no existe en Pagos -> habilita Reintentar con misma referencia)
+                            win2.btnVerificarCobro.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                            EsperarFinCobroEnDispatcher(win2, 15000);
+                            if (!win2.Coordinador.PuedeReintentarMismaReferencia || !win2.btnReintentarMismaRef.IsEnabled)
+                                throw new Exception("Tras verificar no encontrado debía habilitar btnReintentarMismaRef.");
+
+                            // Reintentar -> EnCurso -> SQL lanza ReferenciaCobroAnuladaException -> catch llama RegistrarAnulacion desde EnCurso
+                            win2.btnReintentarMismaRef.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                            if (!win2.CobroEnCurso || win2.Coordinador.EstadoActual != EstadoInterfazCobro.EnCurso)
+                                throw new Exception("El reintento con referencia anulada debía pasar primero a EnCurso.");
+
+                            EsperarFinCobroEnDispatcher(win2, 15000);
+                            ClaveOperacionCobro cTmp;
+                            string rTmp;
+                            if (win2.CobroEnCurso ||
+                                win2.Coordinador.EstadoActual != EstadoInterfazCobro.Seleccion ||
+                                !win2.cmbMedioPago.IsEnabled ||
+                                !win2.btnRevisarResumen.IsEnabled ||
+                                ctrl2.TryObtenerPendientePorSocio(idSocioNuevo, out cTmp, out rTmp))
+                            {
+                                throw new Exception("Tras catch ReferenciaCobroAnuladaException desde EnCurso la ventana no volvió a Selección limpia (Estado=" +
+                                    win2.Coordinador.EstadoActual + ", CobroEnCurso=" + win2.CobroEnCurso + ").");
+                            }
+                        });
+                    });
+
+                    // SQL 18 (Bloqueante #2 de #43): anulación con Pagos.IdMiembro NULL (dos socios dados de baja)
+                    Ejecutar(resultados, "SQL Bloqueante #2 (#43): anulación con Pagos.IdMiembro NULL valida auditoría COBRO_PLAN y rechaza conflicto entre dos socios dados de baja", () =>
+                    {
+                        long idSocioBajaA;
+                        long idSocioBajaB;
+                        using (SqlConnection conn = new SqlConnection(adminConnectionString))
+                        {
+                            conn.Open();
+                            idSocioBajaA = EjecutarEscalarLong(conn,
+                                "INSERT INTO dbo.Miembros (nombre, telefono, direccion, edad, estado, fechaRegistro) OUTPUT INSERTED.id VALUES (N'Socio Baja A #43', N'5559001', N'Dir A', 30, N'Sin Membresía', '2026-01-10');");
+                            idSocioBajaB = EjecutarEscalarLong(conn,
+                                "INSERT INTO dbo.Miembros (nombre, telefono, direccion, edad, estado, fechaRegistro) OUTPUT INSERTED.id VALUES (N'Socio Baja B #43', N'5559002', N'Dir B', 32, N'Sin Membresía', '2026-01-11');");
+                        }
+
+                        DateTime fechaBaja = new DateTime(2026, 8, 10, 16, 0, 0);
+                        ResumenCobro resA = miembrosRuntime.PrepararResumenCobro(idSocioBajaA, idPlanQuincenal, fechaBaja);
+                        string refBajaA = CobroReferencia.GenerarNueva();
+                        ResultadoRegistroPago pagoA = miembrosRuntime.RegistrarPagoIdempotente(
+                            SolicitudCobro.CrearConfirmada(resA, "Efectivo", refBajaA));
+                        if (!pagoA.Exitoso)
+                            throw new Exception("No se pudo registrar pago para Socio Baja A.");
+
+                        // También registrar un segundo pago para probar auditoría contradictoria al final
+                        ResumenCobro resA2 = miembrosRuntime.PrepararResumenCobro(idSocioBajaA, idPlanQuincenal, fechaBaja.AddMinutes(1));
+                        string refBajaA2 = CobroReferencia.GenerarNueva();
+                        ResultadoRegistroPago pagoA2 = miembrosRuntime.RegistrarPagoIdempotente(
+                            SolicitudCobro.CrearConfirmada(resA2, "Tarjeta", refBajaA2));
+                        if (!pagoA2.Exitoso)
+                            throw new Exception("No se pudo registrar segundo pago para Socio Baja A.");
+
+                        // Dar de baja a AMBOS socios (Pagos.IdMiembro queda NULL y ninguno existe en dbo.Miembros)
+                        using (SesionOperador.UsarContextoTemporal(opAdmin, relojUtc))
+                        {
+                            if (!miembrosRuntime.EliminarUsuario(idSocioBajaA) || !miembrosRuntime.EliminarUsuario(idSocioBajaB))
+                                throw new Exception("No se pudo dar de baja a ambos socios de prueba.");
+                        }
+
+                        // 1) Socio B (también dado de baja) pide anular refBajaA -> DEBE ser Conflicto (NO devolver comprobante de A)
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.AnularReferenciaPendiente(idSocioBajaB, refBajaA, "Intento desde socio B dado de baja"));
+
+                        // 2) Socio activo tampoco puede recibir el comprobante huérfano de A
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.AnularReferenciaPendiente(idSocioNuevo, refBajaA, "Intento desde socio activo"));
+
+                        // 3) Socio A (titular original demostrado por auditoría COBRO_PLAN EXITOSO) sí recibe YaRegistrado con su comprobante
+                        ResultadoAnulacionReferencia propioA = miembrosRuntime.AnularReferenciaPendiente(idSocioBajaA, refBajaA, "Consulta desde socio A dado de baja");
+                        if (propioA.Estado != EstadoAnulacionReferencia.YaRegistrado ||
+                            propioA.PagoExistente == null ||
+                            propioA.PagoExistente.Id != pagoA.IdPago ||
+                            propioA.Comprobante == null ||
+                            propioA.Comprobante.Folio != pagoA.FolioComprobante)
+                        {
+                            throw new Exception("Socio A dado de baja no recuperó su propio comprobante verificado por auditoría.");
+                        }
+
+                        // 4) Un evento COBRO_PLAN con resultado ERROR atribuido a B no engaña la verificación
+                        using (SqlConnection conn = new SqlConnection(adminConnectionString))
+                        {
+                            conn.Open();
+                            using (SqlCommand cmdErr = new SqlCommand(@"
+                                INSERT INTO dbo.AuditoriaOperaciones (operadorId, operadorUsuario, operadorRol, categoria, operacion, entidad, entidadId, detalle, resultado, trimestre)
+                                VALUES (@Op, N'recep.sql.comp', N'recepcion', N'COBRO', N'COBRO_PLAN', N'Pago', @PagoId, @Det, N'ERROR', N'2026-Q3');", conn))
+                            {
+                                cmdErr.Parameters.AddWithValue("@Op", recepcionOperadorId);
+                                cmdErr.Parameters.AddWithValue("@PagoId", pagoA.IdPago);
+                                cmdErr.Parameters.AddWithValue("@Det", "SocioId=" + idSocioBajaB + "; falso error");
+                                cmdErr.ExecuteNonQuery();
+                            }
+                        }
+
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.AnularReferenciaPendiente(idSocioBajaB, refBajaA, "Auditoría ERROR no otorga titularidad"));
+
+                        // 5) Auditoría EXITOSO contradictoria sobre pagoA2 -> fail-closed para ambos
+                        using (SqlConnection conn = new SqlConnection(adminConnectionString))
+                        {
+                            conn.Open();
+                            using (SqlCommand cmdDup = new SqlCommand(@"
+                                INSERT INTO dbo.AuditoriaOperaciones (operadorId, operadorUsuario, operadorRol, categoria, operacion, entidad, entidadId, detalle, resultado, trimestre)
+                                VALUES (@Op, N'recep.sql.comp', N'recepcion', N'COBRO', N'COBRO_PLAN', N'Pago', @PagoId, @Det, N'EXITOSO', N'2026-Q3');", conn))
+                            {
+                                cmdDup.Parameters.AddWithValue("@Op", recepcionOperadorId);
+                                cmdDup.Parameters.AddWithValue("@PagoId", pagoA2.IdPago);
+                                cmdDup.Parameters.AddWithValue("@Det", "SocioId=" + idSocioBajaB + "; contradictorio");
+                                cmdDup.ExecuteNonQuery();
+                            }
+                        }
+
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.AnularReferenciaPendiente(idSocioBajaB, refBajaA2, "Auditoría contradictoria B"));
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.AnularReferenciaPendiente(idSocioBajaA, refBajaA2, "Auditoría contradictoria A"));
+
+                        using (SqlConnection conn = new SqlConnection(adminConnectionString))
+                        {
+                            conn.Open();
+                            long anuladas = EjecutarEscalarLong(conn,
+                                "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion IN (@R1, @R2);",
+                                new SqlParameter("@R1", refBajaA), new SqlParameter("@R2", refBajaA2));
+                            if (anuladas != 0)
+                                throw new Exception("No debía registrarse ninguna anulación para pagos ya confirmados.");
+                        }
+                    });
+
+                    // SQL 19 (Bloqueante #3 de #43): anular referencia pendiente con id de otro socio se rechaza sin afectar reintento legítimo de A
+                    Ejecutar(resultados, "SQL Bloqueante #3 (#43): anulación cruzada de referencia pendiente de A con id de B se rechaza sin afectar el reintento legítimo de A", () =>
+                    {
+                        DateTime fechaCross = new DateTime(2026, 8, 10, 16, 30, 0);
+                        ResumenCobro resumenA = miembrosRuntime.PrepararResumenCobro(idSocioNuevo, idPlanQuincenal, fechaCross);
+
+                        // Caso 1: Referencia emitida en servidor para socio A (idSocioNuevo)
+                        string refPendA = CobroReferencia.GenerarNueva();
+                        miembrosRuntime.RegistrarReferenciaPendiente(idSocioNuevo, refPendA);
+
+                        // Socio B (idSocioAnticipado) intenta anular refPendA -> DEBE rechazarse con ConflictoReferenciaOperacionException
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.AnularReferenciaPendiente(idSocioAnticipado, refPendA, "Anulación cruzada con id de socio B"));
+
+                        // Referencia nunca emitida en servidor tampoco puede ser anulada por B
+                        string refSinEmitir = CobroReferencia.GenerarNueva();
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.AnularReferenciaPendiente(idSocioAnticipado, refSinEmitir, "Anulación de referencia no emitida"));
+
+                        using (SqlConnection conn = new SqlConnection(adminConnectionString))
+                        {
+                            conn.Open();
+                            long anulCruzada = EjecutarEscalarLong(conn,
+                                "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion IN (@R1, @R2);",
+                                new SqlParameter("@R1", refPendA), new SqlParameter("@R2", refSinEmitir));
+                            long auditCruzada = EjecutarEscalarLong(conn,
+                                "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'COBRO_ANULAR_REFERENCIA' AND (detalle LIKE N'%' + @R1 + N'%' OR detalle LIKE N'%' + @R2 + N'%');",
+                                new SqlParameter("@R1", refPendA), new SqlParameter("@R2", refSinEmitir));
+                            if (anulCruzada != 0 || auditCruzada != 0)
+                                throw new Exception("La anulación cruzada dejó fila en ReferenciasCobroAnuladas (" + anulCruzada + ") o auditoría (" + auditCruzada + ").");
+                        }
+
+                        // El reintento legítimo de socio A con refPendA sigue funcionando sin quedar bloqueado
+                        ResultadoRegistroPago cobroLegitimoA = miembrosRuntime.RegistrarPagoIdempotente(
+                            SolicitudCobro.CrearConfirmada(resumenA, "Efectivo", refPendA));
+                        if (!cobroLegitimoA.Exitoso || cobroLegitimoA.Pago.IdMiembro != idSocioNuevo || cobroLegitimoA.ReferenciaOperacion != refPendA)
+                            throw new Exception("El reintento legítimo de socio A tras el rechazo de anulación cruzada falló.");
+
+                        // Caso 2: Intento de cobro de A que se revierte (p. ej. instantánea desactualizada -> PlanModificadoDuranteCobroException):
+                        // la titularidad ya quedó registrada fuera de la transacción revertida
+                        string refRevertidaA = CobroReferencia.GenerarNueva();
+                        InstantaneaPlanMostrado snapDesactualizado = new InstantaneaPlanMostrado("Plan Quincenal Comp", 999.00m, 20, "Días");
+                        AssertLanza<PlanModificadoDuranteCobroException>(() =>
+                            miembrosRuntime.RegistrarPago(idSocioNuevo, idPlanQuincenal, fechaCross.AddMinutes(5), 999.00m, refRevertidaA, "Tarjeta", snapDesactualizado));
+
+                        // B intenta anular o cobrar usando refRevertidaA -> ambos rechazados por titularidad
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.AnularReferenciaPendiente(idSocioAnticipado, refRevertidaA, "Anulación cruzada tras intento revertido"));
+                        AssertLanza<ConflictoReferenciaOperacionException>(() =>
+                            miembrosRuntime.RegistrarPago(idSocioAnticipado, idPlanQuincenal, fechaCross.AddMinutes(5), 250.00m, refRevertidaA, "Tarjeta", resumenA.CrearInstantaneaPlan()));
+
+                        // Socio A (titular) SÍ puede anular su propia referencia revertida y la auditoría se atribuye a A
+                        ResultadoAnulacionReferencia anulA = miembrosRuntime.AnularReferenciaPendiente(idSocioNuevo, refRevertidaA, "Anulación legítima del socio titular A");
+                        if (anulA.Estado != EstadoAnulacionReferencia.Anulada || !anulA.IdAnulacion.HasValue)
+                            throw new Exception("El socio titular A no pudo anular su propia referencia revertida.");
+
+                        using (SqlConnection conn = new SqlConnection(adminConnectionString))
+                        {
+                            conn.Open();
+                            long auditA = EjecutarEscalarLong(conn,
+                                "SELECT COUNT_BIG(*) FROM dbo.AuditoriaOperaciones WHERE operacion = N'COBRO_ANULAR_REFERENCIA' AND entidadId = @Id AND detalle LIKE @Patron;",
+                                new SqlParameter("@Id", anulA.IdAnulacion.Value),
+                                new SqlParameter("@Patron", "SocioId=" + idSocioNuevo + "; Ref=" + refRevertidaA));
+                            if (auditA != 1)
+                                throw new Exception("La auditoría de anulación legítima de A no se atribuyó a SocioId=" + idSocioNuevo + ".");
                         }
                     });
                 }
@@ -1572,12 +2299,86 @@ namespace Gym_System.Tests
             }
         }
 
+        private static void EjecutarEnStaConDispatcher(Action<Action<Exception>> accion)
+        {
+            Exception errorPrincipal = null;
+            Exception errorNoControlado = null;
+            Thread sta = new Thread(() =>
+            {
+                Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+                DispatcherUnhandledExceptionEventHandler handler = (s, e) =>
+                {
+                    if (errorNoControlado == null)
+                        errorNoControlado = e.Exception;
+                    e.Handled = true;
+                };
+                dispatcher.UnhandledException += handler;
+                try
+                {
+                    accion(ex => { if (errorNoControlado == null) errorNoControlado = ex; });
+                    DrenarDispatcher(dispatcher, 150);
+                }
+                catch (Exception ex)
+                {
+                    errorPrincipal = ex;
+                }
+                finally
+                {
+                    dispatcher.UnhandledException -= handler;
+                    dispatcher.InvokeShutdown();
+                }
+            });
+            sta.SetApartmentState(ApartmentState.STA);
+            sta.Start();
+            if (!sta.Join(45000))
+                throw new Exception("Tiempo de espera agotado en el hilo STA de PagoButWindow.");
+            if (errorNoControlado != null)
+                throw new Exception("Excepción no controlada escapada de manejador async void en PagoButWindow: " + errorNoControlado.GetType().Name + ": " + errorNoControlado.Message);
+            if (errorPrincipal != null)
+                throw errorPrincipal;
+        }
+
+        private static void DrenarDispatcher(Dispatcher dispatcher, int maxMs)
+        {
+            DateTime fin = DateTime.UtcNow.AddMilliseconds(maxMs);
+            while (DateTime.UtcNow < fin)
+            {
+                DispatcherFrame frame = new DispatcherFrame();
+                dispatcher.BeginInvoke(DispatcherPriority.Background, new DispatcherOperationCallback(f =>
+                {
+                    ((DispatcherFrame)f).Continue = false;
+                    return null;
+                }), frame);
+                Dispatcher.PushFrame(frame);
+                Thread.Sleep(15);
+            }
+        }
+
+        private static void EsperarFinCobroEnDispatcher(PagoButWindow win, int timeoutMs)
+        {
+            Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+            DateTime limite = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (win.CobroEnCurso && DateTime.UtcNow < limite)
+            {
+                DispatcherFrame frame = new DispatcherFrame();
+                dispatcher.BeginInvoke(DispatcherPriority.Background, new DispatcherOperationCallback(f =>
+                {
+                    ((DispatcherFrame)f).Continue = false;
+                    return null;
+                }), frame);
+                Dispatcher.PushFrame(frame);
+                Thread.Sleep(15);
+            }
+            DrenarDispatcher(dispatcher, 100);
+        }
+
         /// <summary>
         /// Constata en sys.dm_exec_requests que la consulta de la tarea llegó a SQL Server y está esperando un
-        /// bloqueo (wait_type LCK_*) retenido por la sesión de la transacción abierta, en lugar de suponerlo
-        /// por un temporizador. Falla si la tarea termina antes o si no se observa la espera.
+        /// bloqueo (wait_type LCK_*) retenido por spidBloqueador, devolviendo el session_id de la sesión bloqueada.
+        /// Falla si la tarea termina antes o si no se observa la espera.
         /// </summary>
-        private static void EsperarBloqueoConstatado(string monitorConnectionString, long spidBloqueador, Task tarea, string descripcion)
+        private static long EsperarSpidBloqueadoPor(string monitorConnectionString, long spidBloqueador, Task tarea, string descripcion)
         {
             DateTime limite = DateTime.UtcNow.AddSeconds(20);
             using (SqlConnection mon = new SqlConnection(monitorConnectionString))
@@ -1586,13 +2387,18 @@ namespace Gym_System.Tests
                 while (DateTime.UtcNow < limite)
                 {
                     if (tarea.IsCompleted)
-                        throw new Exception(descripcion + " terminó sin esperar el bloqueo de la transacción abierta (estado " + tarea.Status + ").");
+                    {
+                        string detalleTarea = tarea.IsFaulted && tarea.Exception != null
+                            ? " (" + tarea.Exception.GetBaseException().GetType().Name + ": " + tarea.Exception.GetBaseException().Message + ")"
+                            : " (estado " + tarea.Status + ")";
+                        throw new Exception(descripcion + " terminó sin esperar el bloqueo de la sesión " + spidBloqueador + detalleTarea + ".");
+                    }
 
-                    long esperando = EjecutarEscalarLong(mon,
-                        "SELECT COUNT_BIG(*) FROM sys.dm_exec_requests WHERE blocking_session_id = @Spid AND wait_type LIKE N'LCK[_]%';",
+                    object val = EjecutarEscalarObj(mon,
+                        "SELECT TOP 1 CAST(session_id AS BIGINT) FROM sys.dm_exec_requests WHERE blocking_session_id = @Spid AND database_id = DB_ID() AND wait_type LIKE N'LCK[_]%';",
                         new SqlParameter("@Spid", (int)spidBloqueador));
-                    if (esperando > 0)
-                        return;
+                    if (val != null && val != DBNull.Value)
+                        return Convert.ToInt64(val, CultureInfo.InvariantCulture);
 
                     Thread.Sleep(20);
                 }
@@ -1658,19 +2464,33 @@ namespace Gym_System.Tests
             (Join-Path $coreDir "Pagos_agregar.cs"),
             (Join-Path $coreDir "Pagos_conexion.cs"),
             (Join-Path $coreDir "VigenciaCalculador.cs"),
-            (Join-Path $coreDir "NotificadorCambioMiembro.cs")
+            (Join-Path $coreDir "NotificadorCambioMiembro.cs"),
+            $pagoButCsPath
         ) + $segFiles + @($harnessPath)
 
         try {
+            Add-Type -AssemblyName WindowsBase
+            Add-Type -AssemblyName PresentationCore
+            Add-Type -AssemblyName PresentationFramework
+            Add-Type -AssemblyName System.Xaml
+            $windowsBasePath = [System.Windows.Threading.Dispatcher].Assembly.Location
+            $presentationCorePath = [System.Windows.UIElement].Assembly.Location
+            $presentationFrameworkPath = [System.Windows.Window].Assembly.Location
+            $systemXamlPath = [System.Windows.Markup.XamlReader].Assembly.Location
+
             [System.IO.File]::WriteAllText($harnessPath, $harnessCode, (New-Object System.Text.UTF8Encoding($false)))
-            $cscArgs = @("/nologo", "/target:library", "/out:$tempDll", "/r:System.dll", "/r:System.Data.dll", "/r:System.Configuration.dll", "/r:System.Xml.dll", "/r:System.Core.dll") + $sourceFiles
+            $cscArgs = @(
+                "/nologo", "/target:library", "/out:$tempDll",
+                "/r:System.dll", "/r:System.Data.dll", "/r:System.Configuration.dll", "/r:System.Xml.dll", "/r:System.Core.dll",
+                "/r:$windowsBasePath", "/r:$presentationCorePath", "/r:$presentationFrameworkPath", "/r:$systemXamlPath"
+            ) + $sourceFiles
             $compileOut = & $cscExe @cscArgs 2>&1
             if (Test-Path -LiteralPath $tempDll) {
                 $asmBytes = [System.IO.File]::ReadAllBytes($tempDll)
                 $compiledAssembly = [System.Reflection.Assembly]::Load($asmBytes)
-                Assert-Check "Compilación en fresco de Gym_System.Core + ComprobantesHarness" $true "Compilado con $cscExe"
+                Assert-Check "Compilación en fresco de Gym_System.Core + PagoButWindow + ComprobantesHarness" $true "Compilado con $cscExe"
             } else {
-                Assert-Check "Compilación en fresco de Gym_System.Core + ComprobantesHarness" $false "Error compilando: $($compileOut -join '; ')"
+                Assert-Check "Compilación en fresco de Gym_System.Core + PagoButWindow + ComprobantesHarness" $false "Error compilando: $($compileOut -join '; ')"
             }
         } finally {
             if ($tempDir -and (Test-Path -LiteralPath $tempDir)) {
@@ -1679,7 +2499,7 @@ namespace Gym_System.Tests
         }
     }
 
-    $minMemCases = 9
+    $minMemCases = 10
     if ($null -ne $compiledAssembly) {
         $runnerType = $compiledAssembly.GetType("Gym_System.Tests.ComprobantesSuiteRunner")
         $memResults = @($runnerType.GetMethod("EjecutarPruebasEnMemoria").Invoke($null, $null))
@@ -1695,7 +2515,7 @@ namespace Gym_System.Tests
     # ---------------------------------------------------------
     # Sección 3: Pruebas SQL Server en vivo (aisladas; sin SKIP con -RequireSql)
     # ---------------------------------------------------------
-    Write-Host "`n--- Sección 3: Pruebas SQL Server en Vivo (Migración 005, Permisos, RCSI y Flujo Completo) ---" -ForegroundColor Yellow
+    Write-Host "`n--- Sección 3: Pruebas SQL Server en Vivo (Migraciones 005/007, Actualización, Permisos, RCSI y Flujo Completo) ---" -ForegroundColor Yellow
 
     if ([string]::IsNullOrWhiteSpace($SqlServerInstance)) {
         if ($RequireSql) {
@@ -1709,6 +2529,7 @@ namespace Gym_System.Tests
         $testDbName = if ([string]::IsNullOrWhiteSpace($DatabaseName)) { "SistemaGimnasio_TestComp_$suffix" } else { $DatabaseName.Trim() }
         $cleanDbName = "SistemaGimnasio_TestCompClean_$suffix"
         $rollbackDbName = "SistemaGimnasio_TestCompRb_$suffix"
+        $upgrade005DbName = "SistemaGimnasio_TestCompUpg005_$suffix"
         $rcsiDbName = "SistemaGimnasio_TestCompRcsi_$suffix"
 
         if ($testDbName -ieq "SistemaGimnasio" -or $testDbName -ieq "[SistemaGimnasio]") {
@@ -1740,6 +2561,9 @@ namespace Gym_System.Tests
             $rollbackDbBuilder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder($masterBuilder.ConnectionString)
             $rollbackDbBuilder["Initial Catalog"] = $rollbackDbName
 
+            $upgrade005DbBuilder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder($masterBuilder.ConnectionString)
+            $upgrade005DbBuilder["Initial Catalog"] = $upgrade005DbName
+
             $rcsiDbBuilder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder($masterBuilder.ConnectionString)
             $rcsiDbBuilder["Initial Catalog"] = $rcsiDbName
 
@@ -1751,6 +2575,9 @@ namespace Gym_System.Tests
             $runtimeDbBuilder[$pwdKey] = $claveRuntime
             $runtimeDbBuilder["Connect Timeout"] = 15
             $runtimeDbBuilder["TrustServerCertificate"] = $true
+
+            $upgrade005RuntimeDbBuilder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder($runtimeDbBuilder.ConnectionString)
+            $upgrade005RuntimeDbBuilder["Initial Catalog"] = $upgrade005DbName
 
             $rcsiRuntimeDbBuilder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder($runtimeDbBuilder.ConnectionString)
             $rcsiRuntimeDbBuilder["Initial Catalog"] = $rcsiDbName
@@ -1765,7 +2592,7 @@ namespace Gym_System.Tests
                 try {
                     $isIntegratedOnly = ([int](Invoke-SqlScalar -Connection $masterConn -Sql "SELECT CAST(SERVERPROPERTY('IsIntegratedSecurityOnly') AS INT);") -eq 1)
 
-                    foreach ($db in @($testDbName, $cleanDbName, $rollbackDbName, $rcsiDbName)) {
+                    foreach ($db in @($testDbName, $cleanDbName, $rollbackDbName, $upgrade005DbName, $rcsiDbName)) {
                         [void](Invoke-SqlScalar -Connection $masterConn -Sql "CREATE DATABASE [$db];")
                         $createdDbs.Add($db)
                     }
@@ -1800,16 +2627,21 @@ SELECT CASE WHEN COL_LENGTH(N'dbo.Pagos', N'MedioPago') IS NOT NULL
     AND EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_Pagos_Comprobante_Obligatorio' AND parent_object_id = OBJECT_ID(N'dbo.Pagos'))
     AND EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'UX_ReferenciasCobroAnuladas_Referencia' AND parent_object_id = OBJECT_ID(N'dbo.ReferenciasCobroAnuladas') AND type = 'UQ')
     AND EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_ReferenciaAnulada_Operador' AND parent_object_id = OBJECT_ID(N'dbo.ReferenciasCobroAnuladas'))
+    AND EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'UX_ReferenciasCobroEmitidas_Referencia' AND parent_object_id = OBJECT_ID(N'dbo.ReferenciasCobroEmitidas') AND type = 'UQ')
+    AND EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_ReferenciasCobroEmitidas_IdMiembro' AND parent_object_id = OBJECT_ID(N'dbo.ReferenciasCobroEmitidas'))
+    AND EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_ReferenciaEmitida_Operador' AND parent_object_id = OBJECT_ID(N'dbo.ReferenciasCobroEmitidas'))
+    AND EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ReferenciasCobroEmitidas_IdMiembro' AND object_id = OBJECT_ID(N'dbo.ReferenciasCobroEmitidas'))
 THEN 1 ELSE 0 END;
 "@) -eq 1)
-                    Assert-Check "SQL: Instalación limpia de database/SistemaGimnasio.sql incluye esquema 005" $cleanOk `
-                        "dbo.Pagos con MedioPago, OperadorId, FolioComprobante persistido, UX_Pagos_FolioComprobante filtrado y CK_Pagos_Comprobante_Obligatorio; dbo.ReferenciasCobroAnuladas con referencia única"
+                    Assert-Check "SQL: Instalación limpia de database/SistemaGimnasio.sql incluye esquemas 005 y 007" $cleanOk `
+                        "dbo.Pagos, dbo.ReferenciasCobroAnuladas y dbo.ReferenciasCobroEmitidas creadas con restricciones e índices únicos"
                 } finally {
                     $cleanConn.Close()
                     $cleanConn.Dispose()
                 }
 
                 # 3b. Rollback atómico de migración 005 ante falla intermedia (verifica error 547 en FK_Pago_Operador y reversión de columnas creadas en paso 1)
+                #     y fallo cerrado de migración 007 sin dbo.ReferenciasCobroAnuladas
                 $rbConn = New-Object System.Data.SqlClient.SqlConnection($rollbackDbBuilder.ConnectionString)
                 $rbConn.Open()
                 try {
@@ -1885,9 +2717,200 @@ THEN 1 ELSE 0 END;
                     $rbDetalle = if ($null -eq $rbSqlError) { "sin SqlException" } else { "SqlException $($rbSqlError.Number): $($rbSqlError.Message)" }
                     Assert-Check "SQL: Rollback atómico de migración 005 falla en FK_Pago_Operador (547) tras paso 1 y revierte todas las columnas" ($rbAntesSinCols -and $rbFkFailure -and $rbHuboCambios -and $rbClean) `
                         "Fallo verificado: $rbDetalle; ALTER TABLE completados antes de la falla: $rbAlteraciones (mínimo 6); revertidas: $rbClean"
+
+                    # Migración 007 falla cerrado si falta dbo.ReferenciasCobroAnuladas (de 005)
+                    $mig007FalloPrereq = $false
+                    try {
+                        Invoke-SqlBatches -Connection $rbConn -SqlScript $mig007Text
+                    } catch {
+                        $mig007FalloPrereq = $_.Exception.Message -match 'ReferenciasCobroAnuladas'
+                    }
+                    $mig007SinTabla = ([int](Invoke-SqlScalar -Connection $rbConn -Sql "SELECT CASE WHEN OBJECT_ID(N'dbo.ReferenciasCobroEmitidas', N'U') IS NULL AND @@TRANCOUNT = 0 THEN 1 ELSE 0 END;") -eq 1)
+                    Assert-Check "SQL: Migración 007 falla cerrado si falta dbo.ReferenciasCobroAnuladas (migración 005 previa)" ($mig007FalloPrereq -and $mig007SinTabla) `
+                        "Prerrequisito verificado sin crear dbo.ReferenciasCobroEmitidas ni dejar transacciones abiertas"
                 } finally {
                     $rbConn.Close()
                     $rbConn.Dispose()
+                }
+
+                # 3b2 (Menor #2 de #43): Actualización desde la versión anterior de la 005 (sin ReferenciasCobroAnuladas)
+                #     con comprobantes ya emitidos y rl_GymAppRuntime ya configurado
+                $upgConn = New-Object System.Data.SqlClient.SqlConnection($upgrade005DbBuilder.ConnectionString)
+                $upgConn.Open()
+                try {
+                    [void](Invoke-SqlScalar -Connection $upgConn -Sql @"
+CREATE TABLE dbo.Membresias (id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY, nombre NVARCHAR(100) NOT NULL, duracion INT NOT NULL, precio DECIMAL(10,2) NOT NULL, unidadDuracion NVARCHAR(20) NOT NULL);
+CREATE TABLE dbo.Miembros (id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY, nombre NVARCHAR(100) NOT NULL, telefono NVARCHAR(20) NULL, direccion NVARCHAR(200) NULL, edad INT NULL, estado NVARCHAR(20) NULL DEFAULT ('Activo'), fechaRegistro DATETIME NOT NULL, fechaInicio DATETIME NULL, fechaFin DATETIME NULL, idMembresia BIGINT NULL, huella NVARCHAR(MAX) NULL);
+CREATE TABLE dbo.Pagos (id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY, IdMembresia BIGINT NOT NULL, Fecha DATETIME NOT NULL, Monto DECIMAL(10,2) NOT NULL);
+CREATE TABLE dbo.Visitas (id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY, nombre NVARCHAR(100) NOT NULL, fecha DATETIME NOT NULL, precio DECIMAL(10,2) NOT NULL);
+ALTER TABLE dbo.Miembros ADD CONSTRAINT FK_Miembro_Membresia FOREIGN KEY(idMembresia) REFERENCES dbo.Membresias(id);
+ALTER TABLE dbo.Pagos ADD CONSTRAINT FK_Pago_Membresia FOREIGN KEY(IdMembresia) REFERENCES dbo.Membresias(id) ON DELETE CASCADE;
+
+INSERT INTO dbo.Membresias (nombre, duracion, precio, unidadDuracion) VALUES (N'Plan Upgrade 005', 1, 500.00, N'Meses');
+INSERT INTO dbo.Miembros (nombre, estado, fechaRegistro) VALUES (N'Socio Upgrade 005', N'Sin Membresía', '2026-01-01');
+INSERT INTO dbo.Pagos (IdMembresia, Fecha, Monto) VALUES (1, '2026-04-01T09:00:00', 480.00);
+"@)
+
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $mig001Text
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $mig002Text
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $mig003Text
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $mig004Text
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $mig005Text
+
+                    # Simular exactamente la versión anterior de 005 (antes de añadir ReferenciasCobroAnuladas):
+                    # retirar ReferenciasCobroAnuladas, emitir comprobantes reales y configurar rl_GymAppRuntime antes del upgrade.
+                    [void](Invoke-SqlScalar -Connection $upgConn -Sql "DROP TABLE dbo.ReferenciasCobroAnuladas;")
+
+                    $upgOpId = [long](Invoke-SqlScalar -Connection $upgConn -Sql "INSERT INTO dbo.Operadores (usuario, nombreCompleto, rol, claveHash, claveSal) OUTPUT INSERTED.id VALUES (N'recep.upg005', N'Recepcion Upgrade 005', N'recepcion', N'HASH_UPG', N'SAL_UPG');")
+                    [void](Invoke-SqlScalar -Connection $upgConn -Sql @"
+INSERT INTO dbo.Pagos (IdMembresia, IdMiembro, Fecha, Monto, ReferenciaOperacion, NombreSocioHistorico, NombrePlanHistorico, PrecioPlanHistorico, DuracionPlanHistorico, UnidadDuracionHistorico, MedioPago, OperadorId, OperadorUsuario, OperadorNombreHistorico, VigenciaInicioHistorico, VigenciaFinHistorico)
+VALUES
+    (1, 1, '2026-07-01T10:00:00', 500.00, N'ref-upg005-comp-1', N'Socio Upgrade 005', N'Plan Upgrade 005', 500.00, 1, N'Meses', N'Efectivo', $upgOpId, N'recep.upg005', N'Recepcion Upgrade 005', '2026-07-01', '2026-08-01'),
+    (1, 1, '2026-08-01T10:00:00', 500.00, N'ref-upg005-comp-2', N'Socio Upgrade 005', N'Plan Upgrade 005', 500.00, 1, N'Meses', N'Tarjeta',  $upgOpId, N'recep.upg005', N'Recepcion Upgrade 005', '2026-08-01', '2026-09-01');
+"@)
+
+                    # Configurar rl_GymAppRuntime ANTES del upgrade (cuando ni ReferenciasCobroAnuladas ni ReferenciasCobroEmitidas existen)
+                    $lpUpg = $leastPrivText.Replace('$(AppSqlUser)', $runtimeLogin)
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $lpUpg
+
+                    $preUpgOk = ([int](Invoke-SqlScalar -Connection $upgConn -Sql @"
+SELECT CASE WHEN OBJECT_ID(N'dbo.ReferenciasCobroAnuladas', N'U') IS NULL
+    AND OBJECT_ID(N'dbo.ReferenciasCobroEmitidas', N'U') IS NULL
+    AND (SELECT COUNT(*) FROM dbo.Pagos) = 3
+    AND (SELECT COUNT(*) FROM dbo.Pagos WHERE FolioComprobante IN (N'COMP-000002', N'COMP-000003')) = 2
+    AND (SELECT COUNT(*) FROM dbo.Pagos WHERE MedioPago IS NULL AND FolioComprobante IS NULL) = 1
+    AND EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'rl_GymAppRuntime' AND type = 'R')
+THEN 1 ELSE 0 END;
+"@) -eq 1)
+
+                    # Ejecutar actualización con 005 actual SIN re-ejecutar Configure-SqlLeastPrivilege.sql
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $mig005Text
+
+                    # Bloqueante #1 (#43 r1): actualización parcial (005 sin 007). La anulación debe fallar con
+                    # EsquemaIncompletoException, tanto la cruzada (B sobre referencia de A) como la del titular.
+                    $upgSocioB = [long](Invoke-SqlScalar -Connection $upgConn -Sql "INSERT INTO dbo.Miembros (nombre, estado, fechaRegistro) OUTPUT INSERTED.id VALUES (N'Socio B Upgrade 005', N'Sin Membresía', '2026-01-02');")
+                    $sin007Results = @()
+                    if ($null -ne $compiledAssembly) {
+                        $upgEffectiveRuntimeCs = if ($isIntegratedOnly) { $upgrade005DbBuilder.ConnectionString } else { $upgrade005RuntimeDbBuilder.ConnectionString }
+                        $runnerSin007 = $compiledAssembly.GetType("Gym_System.Tests.ComprobantesSuiteRunner")
+                        $sin007Results = @($runnerSin007.GetMethod("EjecutarPruebasEsquemaSin007").Invoke($null, @(
+                            $upgrade005DbBuilder.ConnectionString,
+                            $upgEffectiveRuntimeCs,
+                            [long]$upgOpId,
+                            [long]1,
+                            [long]$upgSocioB
+                        )))
+                        foreach ($r in $sin007Results) {
+                            Assert-Check $r.Nombre ([bool]$r.Exito) $r.Detalle
+                        }
+                    }
+                    Assert-Check "SQL Bloqueante #1 (#43 r1): la prueba C# sobre base 005 sin 007 se ejecutó" ($sin007Results.Count -ge 1) `
+                        "Casos ejecutados sobre 005 sin 007: $($sin007Results.Count)"
+
+                    # Anulaciones creadas por la 005 antes de la 007 (como las insertaba la aplicación anterior),
+                    # incluida una histórica sin socio (IdMiembro NULL)
+                    [void](Invoke-SqlScalar -Connection $upgConn -Sql @"
+INSERT INTO dbo.ReferenciasCobroAnuladas (ReferenciaOperacion, IdMiembro, Motivo, OperadorId, OperadorUsuario)
+VALUES (N'ref-upg005-anul-pre', 1, N'Anulada antes de 007', $upgOpId, N'recep.upg005'),
+       (N'ref-upg005-anul-null', NULL, N'Anulada sin socio antes de 007', $upgOpId, N'recep.upg005');
+"@)
+
+                    # Aplicar 007 (dos veces)
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $mig007Text
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $mig007Text
+
+                    $backfillOk = ([int](Invoke-SqlScalar -Connection $upgConn -Sql @"
+SELECT CASE WHEN (SELECT COUNT(*) FROM dbo.ReferenciasCobroEmitidas WHERE ReferenciaOperacion = N'ref-upg005-anul-pre' AND IdMiembro = 1 AND OperadorUsuario = N'recep.upg005') = 1
+    AND NOT EXISTS (SELECT 1 FROM dbo.ReferenciasCobroEmitidas WHERE ReferenciaOperacion = N'ref-upg005-anul-null')
+    AND (SELECT COUNT(*) FROM dbo.ReferenciasCobroAnuladas) = 2
+    AND EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'UX_ReferenciasCobroEmitidas_ReferenciaMiembro' AND parent_object_id = OBJECT_ID(N'dbo.ReferenciasCobroEmitidas') AND type = 'UQ')
+    AND EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_ReferenciaAnulada_Emision' AND parent_object_id = OBJECT_ID(N'dbo.ReferenciasCobroAnuladas') AND referenced_object_id = OBJECT_ID(N'dbo.ReferenciasCobroEmitidas') AND is_disabled = 0 AND is_not_trusted = 0)
+    AND (SELECT COUNT(*) FROM sys.foreign_key_columns fkc JOIN sys.foreign_keys fk ON fk.object_id = fkc.constraint_object_id WHERE fk.name = N'FK_ReferenciaAnulada_Emision') = 2
+    AND EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_ReferenciasCobroAnuladas_IdMiembroAlta' AND is_disabled = 0 AND is_not_trusted = 1)
+THEN 1 ELSE 0 END;
+"@) -eq 1)
+                    Assert-Check "SQL Bloqueante #2 (#43 r1): 007 completa la emisión de anulaciones previas (backfill) y crea FK compuesta confiable; la histórica sin socio queda exenta (CK WITH NOCHECK)" $backfillOk `
+                        "ref-upg005-anul-pre -> emisión socio 1; ref-upg005-anul-null sin emisión; FK_ReferenciaAnulada_Emision (2 columnas, trusted) y CK_ReferenciasCobroAnuladas_IdMiembroAlta"
+
+                    # 007 aplicada sobre una 007 anterior (sin clave compuesta, FK ni CK) que dejó pasar una anulación cruzada
+                    # por INSERT directo (referencia emitida a 1 anulada para B) y otra anulación sin emisión.
+                    [void](Invoke-SqlScalar -Connection $upgConn -Sql @"
+ALTER TABLE dbo.ReferenciasCobroAnuladas DROP CONSTRAINT FK_ReferenciaAnulada_Emision;
+ALTER TABLE dbo.ReferenciasCobroAnuladas DROP CONSTRAINT CK_ReferenciasCobroAnuladas_IdMiembroAlta;
+ALTER TABLE dbo.ReferenciasCobroEmitidas DROP CONSTRAINT UX_ReferenciasCobroEmitidas_ReferenciaMiembro;
+INSERT INTO dbo.ReferenciasCobroEmitidas (ReferenciaOperacion, IdMiembro, OperadorId, OperadorUsuario)
+VALUES (N'ref-upg007-cruzada', 1, $upgOpId, N'recep.upg005');
+INSERT INTO dbo.ReferenciasCobroAnuladas (ReferenciaOperacion, IdMiembro, Motivo, OperadorId, OperadorUsuario)
+VALUES (N'ref-upg007-cruzada', $upgSocioB, N'Cruzada con 007 anterior', $upgOpId, N'recep.upg005'),
+       (N'ref-upg007-sinemision', 1, N'Sin emision con 007 anterior', $upgOpId, N'recep.upg005');
+"@)
+                    $prev007Ok = ([int](Invoke-SqlScalar -Connection $upgConn -Sql "SELECT CASE WHEN OBJECT_ID(N'FK_ReferenciaAnulada_Emision', N'F') IS NULL AND OBJECT_ID(N'UX_ReferenciasCobroEmitidas_ReferenciaMiembro', N'UQ') IS NULL THEN 1 ELSE 0 END;") -eq 1)
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $mig007Text
+                    Invoke-SqlBatches -Connection $upgConn -SqlScript $mig007Text
+                    $prev007Ok = $prev007Ok -and ([int](Invoke-SqlScalar -Connection $upgConn -Sql @"
+SELECT CASE WHEN (SELECT COUNT(*) FROM dbo.ReferenciasCobroEmitidas WHERE ReferenciaOperacion = N'ref-upg007-sinemision' AND IdMiembro = 1) = 1
+    AND (SELECT COUNT(*) FROM dbo.ReferenciasCobroEmitidas WHERE ReferenciaOperacion = N'ref-upg007-cruzada') = 1
+    AND (SELECT IdMiembro FROM dbo.ReferenciasCobroEmitidas WHERE ReferenciaOperacion = N'ref-upg007-cruzada') = 1
+    AND (SELECT COUNT(*) FROM dbo.ReferenciasCobroAnuladas) = 4
+    AND EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'UX_ReferenciasCobroEmitidas_ReferenciaMiembro' AND type = 'UQ')
+    AND EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_ReferenciaAnulada_Emision' AND is_disabled = 0 AND is_not_trusted = 1)
+    AND EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_ReferenciasCobroAnuladas_IdMiembroAlta' AND is_disabled = 0)
+THEN 1 ELSE 0 END;
+"@) -eq 1)
+                    Assert-Check "SQL Bloqueante #2 (#43 r1): 007 sobre una 007 anterior es idempotente, completa emisiones faltantes y exenta (WITH NOCHECK) solo la anulación cruzada histórica" $prev007Ok `
+                        "Emisión de ref-upg007-cruzada conserva su titular (1); FK_ReferenciaAnulada_Emision activa y no confiable solo por la fila histórica"
+
+                    $postUpgSchemaOk = ([int](Invoke-SqlScalar -Connection $upgConn -Sql @"
+SELECT CASE WHEN OBJECT_ID(N'dbo.ReferenciasCobroAnuladas', N'U') IS NOT NULL
+    AND OBJECT_ID(N'dbo.ReferenciasCobroEmitidas', N'U') IS NOT NULL
+    AND (SELECT COUNT(*) FROM dbo.Pagos) = 3
+    AND (SELECT SUM(Monto) FROM dbo.Pagos) = 1480.00
+    AND (SELECT COUNT(*) FROM dbo.Pagos WHERE FolioComprobante IN (N'COMP-000002', N'COMP-000003')) = 2
+    AND (SELECT COUNT(*) FROM dbo.Pagos WHERE MedioPago IS NULL AND FolioComprobante IS NULL) = 1
+THEN 1 ELSE 0 END;
+"@) -eq 1)
+
+                    # Verificar que rl_GymAppRuntime ya configurado recibió automáticamente permisos append-only en ambas tablas nuevas
+                    $upgPermSql = @"
+SET NOCOUNT ON;
+DECLARE @Ok INT = 0;
+DECLARE @IdOp BIGINT = $upgOpId;
+INSERT INTO dbo.ReferenciasCobroEmitidas (ReferenciaOperacion, IdMiembro, OperadorId, OperadorUsuario)
+VALUES (N'ref-upg-rt-001', 1, @IdOp, N'recep.upg005');
+IF EXISTS (SELECT 1 FROM dbo.ReferenciasCobroEmitidas WHERE ReferenciaOperacion = N'ref-upg-rt-001' AND IdMiembro = 1) SET @Ok += 1;
+BEGIN TRY UPDATE dbo.ReferenciasCobroEmitidas SET IdMiembro = 2; END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @Ok += 1; END CATCH;
+BEGIN TRY DELETE FROM dbo.ReferenciasCobroEmitidas; END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @Ok += 1; END CATCH;
+
+BEGIN TRY
+    INSERT INTO dbo.ReferenciasCobroAnuladas (ReferenciaOperacion, IdMiembro, Motivo, OperadorId, OperadorUsuario)
+    VALUES (N'ref-upg-rt-001', $upgSocioB, N'Cruzada tras upgrade', @IdOp, N'recep.upg005');
+END TRY BEGIN CATCH IF ERROR_NUMBER() = 547 SET @Ok += 1; END CATCH;
+INSERT INTO dbo.ReferenciasCobroAnuladas (ReferenciaOperacion, IdMiembro, Motivo, OperadorId, OperadorUsuario)
+VALUES (N'ref-upg-rt-001', 1, N'Upgrade 005 verificado', @IdOp, N'recep.upg005');
+IF EXISTS (SELECT 1 FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion = N'ref-upg-rt-001' AND IdMiembro = 1) SET @Ok += 1;
+BEGIN TRY UPDATE dbo.ReferenciasCobroAnuladas SET Motivo = N'alterado'; END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @Ok += 1; END CATCH;
+BEGIN TRY DELETE FROM dbo.ReferenciasCobroAnuladas; END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @Ok += 1; END CATCH;
+SELECT @Ok;
+"@
+                    $upgPermOk = $false
+                    if (-not $isIntegratedOnly) {
+                        $upgRtConn = New-Object System.Data.SqlClient.SqlConnection($upgrade005RuntimeDbBuilder.ConnectionString)
+                        $upgRtConn.Open()
+                        try {
+                            $upgPermOk = ([int](Invoke-SqlScalar -Connection $upgRtConn -Sql $upgPermSql) -eq 7)
+                        } finally {
+                            $upgRtConn.Close()
+                            $upgRtConn.Dispose()
+                        }
+                    } else {
+                        $upgPermOk = ([int](Invoke-SqlScalar -Connection $upgConn -Sql "EXECUTE AS USER = N'$runtimeLogin';`n$upgPermSql`nREVERT;") -eq 7)
+                    }
+
+                    Assert-Check "SQL Menor #2 (#43): actualización desde 005 anterior (sin ReferenciasCobroAnuladas) con comprobantes emitidos y rl_GymAppRuntime ya configurado" ($preUpgOk -and $postUpgSchemaOk -and $upgPermOk) `
+                        "pre=$preUpgOk, postSchemaYComprobantes=$postUpgSchemaOk, permisosAutomaticosRlGymAppRuntime=$upgPermOk (7/7 sin re-ejecutar Configure-SqlLeastPrivilege, incluida anulación cruzada directa rechazada con 547)"
+                } finally {
+                    $upgConn.Close()
+                    $upgConn.Dispose()
                 }
 
                 # 3c. Preparar base RCSI dedicada (esquema limpio + datos + privilegios mínimos)
@@ -1915,7 +2938,7 @@ INSERT INTO dbo.Miembros (nombre, estado, fechaRegistro) VALUES (N'Socio RCSI', 
                     $rcsiConn.Dispose()
                 }
 
-                # 3d. Base legada -> migraciones 001 + 002 + 003 + 004 + 005 (dos veces: idempotencia) + privilegios + suite C#
+                # 3d. Base legada -> migraciones 001 + 002 + 003 + 004 + 005 (x2) + 007 (x2) + privilegios + suite C#
                 $adminConn = New-Object System.Data.SqlClient.SqlConnection($adminDbBuilder.ConnectionString)
                 $adminConn.Open()
                 $adminOpId = 0L
@@ -1951,6 +2974,8 @@ INSERT INTO dbo.Pagos (IdMembresia, Fecha, Monto) VALUES
                     Invoke-SqlBatches -Connection $adminConn -SqlScript $mig004Text
                     Invoke-SqlBatches -Connection $adminConn -SqlScript $mig005Text
                     Invoke-SqlBatches -Connection $adminConn -SqlScript $mig005Text
+                    Invoke-SqlBatches -Connection $adminConn -SqlScript $mig007Text
+                    Invoke-SqlBatches -Connection $adminConn -SqlScript $mig007Text
 
                     $migOk = ([int](Invoke-SqlScalar -Connection $adminConn -Sql @"
 SELECT CASE WHEN (SELECT COUNT(*) FROM dbo.Pagos) = 2
@@ -1959,11 +2984,12 @@ SELECT CASE WHEN (SELECT COUNT(*) FROM dbo.Pagos) = 2
     AND EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Pagos_FolioComprobante' AND object_id = OBJECT_ID(N'dbo.Pagos') AND is_unique = 1 AND has_filter = 1)
     AND EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_Pagos_Comprobante_Obligatorio' AND parent_object_id = OBJECT_ID(N'dbo.Pagos'))
     AND OBJECT_ID(N'dbo.ReferenciasCobroAnuladas', N'U') IS NOT NULL
-    AND (SELECT COUNT(*) FROM sys.tables WHERE name = N'ReferenciasCobroAnuladas') = 1
+    AND OBJECT_ID(N'dbo.ReferenciasCobroEmitidas', N'U') IS NOT NULL
+    AND (SELECT COUNT(*) FROM sys.tables WHERE name IN (N'ReferenciasCobroAnuladas', N'ReferenciasCobroEmitidas')) = 2
 THEN 1 ELSE 0 END;
 "@) -eq 1)
-                    Assert-Check "SQL: Migración 005 (2 ejecuciones sobre 001–004) idempotente, conserva 2 pagos legados sin folio y activa CK_Pagos_Comprobante_Obligatorio" $migOk `
-                        "2 pagos legados intactos (980.00) con FolioComprobante=NULL; restricción obligatoria activa para pagos nuevos"
+                    Assert-Check "SQL: Migraciones 005 y 007 (2 ejecuciones cada una sobre 001–004) idempotentes, conservan 2 pagos legados sin folio y crean tablas de anulación/titularidad" $migOk `
+                        "2 pagos legados intactos (980.00) con FolioComprobante=NULL; ReferenciasCobroAnuladas y ReferenciasCobroEmitidas activas"
 
                     $adminOpId = [long](Invoke-SqlScalar -Connection $adminConn -Sql "INSERT INTO dbo.Operadores (usuario, nombreCompleto, rol, claveHash, claveSal) OUTPUT INSERTED.id VALUES (N'admin.sql.comp', N'Admin SQL Comprobantes', N'admin', N'HASH_COMP_ADM', N'SAL_COMP_ADM');")
                     $recepOpId = [long](Invoke-SqlScalar -Connection $adminConn -Sql "INSERT INTO dbo.Operadores (usuario, nombreCompleto, rol, claveHash, claveSal) OUTPUT INSERTED.id VALUES (N'recep.sql.comp', N'Recepcion SQL Comprobantes', N'recepcion', N'HASH_COMP_REC', N'SAL_COMP_REC');")
@@ -2029,8 +3055,8 @@ SELECT @Ok;
 
                     [void](Invoke-SqlScalar -Connection $adminConn -Sql "DELETE FROM dbo.Pagos WHERE ReferenciaOperacion = N'ref-rt-comp-001';")
 
-                    # Anulación con el rol restringido: las mismas lecturas bloqueantes e INSERT que AnularReferenciaPendiente,
-                    # y DENY UPDATE/DELETE sobre dbo.ReferenciasCobroAnuladas (229)
+                    # Anulación y titularidad con el rol restringido: lecturas bloqueantes + INSERT en ReferenciasCobroEmitidas y
+                    # ReferenciasCobroAnuladas, y DENY UPDATE/DELETE (229) en ambas tablas
                     $anulPermSql = @"
 SET NOCOUNT ON;
 DECLARE @Ok INT = 0;
@@ -2039,6 +3065,12 @@ DECLARE @IdOp BIGINT = $idOpComp;
 BEGIN TRY
     BEGIN TRANSACTION;
     SELECT @IdSocio = id FROM dbo.Miembros WITH (UPDLOCK, ROWLOCK) WHERE id = @IdSocio;
+    IF NOT EXISTS (SELECT 1 FROM dbo.ReferenciasCobroEmitidas WITH (UPDLOCK, HOLDLOCK) WHERE ReferenciaOperacion = N'ref-anul-perm-001')
+    BEGIN
+        INSERT INTO dbo.ReferenciasCobroEmitidas (ReferenciaOperacion, IdMiembro, OperadorId, OperadorUsuario)
+        VALUES (N'ref-anul-perm-001', @IdSocio, @IdOp, N'recep.sql.comp');
+        SET @Ok += 1;
+    END;
     IF NOT EXISTS (SELECT 1 FROM dbo.Pagos WITH (UPDLOCK, HOLDLOCK) WHERE ReferenciaOperacion = N'ref-anul-perm-001')
         AND NOT EXISTS (SELECT 1 FROM dbo.ReferenciasCobroAnuladas WITH (UPDLOCK, HOLDLOCK) WHERE ReferenciaOperacion = N'ref-anul-perm-001')
     BEGIN
@@ -2048,6 +3080,30 @@ BEGIN TRY
     END;
     COMMIT TRANSACTION;
 END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; END CATCH;
+-- Bloqueante #2 (#43 r1): INSERT directo en ReferenciasCobroAnuladas acotado por FK_ReferenciaAnulada_Emision y
+-- CK_ReferenciasCobroAnuladas_IdMiembroAlta (547): atribuir a B la referencia emitida a A, una referencia no emitida
+-- o una anulación sin socio; después, la anulación legítima de A sobre la misma referencia sí entra.
+DECLARE @IdSocioB BIGINT = (SELECT TOP 1 id FROM dbo.Miembros WHERE nombre = N'Socio Anticipado Comp');
+INSERT INTO dbo.ReferenciasCobroEmitidas (ReferenciaOperacion, IdMiembro, OperadorId, OperadorUsuario)
+VALUES (N'ref-anul-perm-002', @IdSocio, @IdOp, N'recep.sql.comp');
+BEGIN TRY
+    INSERT INTO dbo.ReferenciasCobroAnuladas (ReferenciaOperacion, IdMiembro, Motivo, OperadorId, OperadorUsuario)
+    VALUES (N'ref-anul-perm-002', @IdSocioB, N'Cruzada directa', @IdOp, N'recep.sql.comp');
+END TRY BEGIN CATCH IF ERROR_NUMBER() = 547 AND ERROR_MESSAGE() LIKE N'%FK_ReferenciaAnulada_Emision%' SET @Ok += 1; END CATCH;
+BEGIN TRY
+    INSERT INTO dbo.ReferenciasCobroAnuladas (ReferenciaOperacion, IdMiembro, Motivo, OperadorId, OperadorUsuario)
+    VALUES (N'ref-anul-perm-noemit', @IdSocioB, N'Referencia no emitida', @IdOp, N'recep.sql.comp');
+END TRY BEGIN CATCH IF ERROR_NUMBER() = 547 AND ERROR_MESSAGE() LIKE N'%FK_ReferenciaAnulada_Emision%' SET @Ok += 1; END CATCH;
+BEGIN TRY
+    INSERT INTO dbo.ReferenciasCobroAnuladas (ReferenciaOperacion, IdMiembro, Motivo, OperadorId, OperadorUsuario)
+    VALUES (N'ref-anul-perm-002', NULL, N'Sin socio', @IdOp, N'recep.sql.comp');
+END TRY BEGIN CATCH IF ERROR_NUMBER() = 547 AND ERROR_MESSAGE() LIKE N'%CK_ReferenciasCobroAnuladas_IdMiembroAlta%' SET @Ok += 1; END CATCH;
+IF NOT EXISTS (SELECT 1 FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion IN (N'ref-anul-perm-002', N'ref-anul-perm-noemit')) SET @Ok += 1;
+INSERT INTO dbo.ReferenciasCobroAnuladas (ReferenciaOperacion, IdMiembro, Motivo, OperadorId, OperadorUsuario)
+VALUES (N'ref-anul-perm-002', @IdSocio, N'Anulacion legitima directa', @IdOp, N'recep.sql.comp');
+IF EXISTS (SELECT 1 FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion = N'ref-anul-perm-002' AND IdMiembro = @IdSocio) SET @Ok += 1;
+BEGIN TRY UPDATE dbo.ReferenciasCobroEmitidas SET IdMiembro = @IdSocio + 1; END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @Ok += 1; END CATCH;
+BEGIN TRY DELETE FROM dbo.ReferenciasCobroEmitidas; END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @Ok += 1; END CATCH;
 BEGIN TRY UPDATE dbo.ReferenciasCobroAnuladas SET Motivo = N'alterado'; END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @Ok += 1; END CATCH;
 BEGIN TRY DELETE FROM dbo.ReferenciasCobroAnuladas; END TRY BEGIN CATCH IF ERROR_NUMBER() = 229 SET @Ok += 1; END CATCH;
 SELECT @Ok;
@@ -2057,22 +3113,23 @@ SELECT @Ok;
                         $rtConn2 = New-Object System.Data.SqlClient.SqlConnection($runtimeDbBuilder.ConnectionString)
                         $rtConn2.Open()
                         try {
-                            $anulPermOk = ([int](Invoke-SqlScalar -Connection $rtConn2 -Sql $anulPermSql) -eq 3)
+                            $anulPermOk = ([int](Invoke-SqlScalar -Connection $rtConn2 -Sql $anulPermSql) -eq 11)
                         } finally {
                             $rtConn2.Close()
                             $rtConn2.Dispose()
                         }
                     } else {
-                        $anulPermOk = ([int](Invoke-SqlScalar -Connection $adminConn -Sql "EXECUTE AS USER = N'$runtimeLogin';`n$anulPermSql`nREVERT;") -eq 3)
+                        $anulPermOk = ([int](Invoke-SqlScalar -Connection $adminConn -Sql "EXECUTE AS USER = N'$runtimeLogin';`n$anulPermSql`nREVERT;") -eq 11)
                     }
                     $anulPersistida = ([long](Invoke-SqlScalar -Connection $adminConn -Sql "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion = N'ref-anul-perm-001' AND Motivo = N'Prueba de permisos';") -eq 1)
-                    [void](Invoke-SqlScalar -Connection $adminConn -Sql "DELETE FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion = N'ref-anul-perm-001';")
+                    $emitPersistida = ([long](Invoke-SqlScalar -Connection $adminConn -Sql "SELECT COUNT_BIG(*) FROM dbo.ReferenciasCobroEmitidas WHERE ReferenciaOperacion = N'ref-anul-perm-001';") -eq 1)
+                    [void](Invoke-SqlScalar -Connection $adminConn -Sql "DELETE FROM dbo.ReferenciasCobroAnuladas WHERE ReferenciaOperacion IN (N'ref-anul-perm-001', N'ref-anul-perm-002', N'ref-anul-perm-noemit'); DELETE FROM dbo.ReferenciasCobroEmitidas WHERE ReferenciaOperacion IN (N'ref-anul-perm-001', N'ref-anul-perm-002');")
 
                     $modoAuth = if ($isIntegratedOnly) { "EXECUTE AS USER [$runtimeLogin] (LocalDB/Windows Auth)" } else { "login SQL dedicado [$runtimeLogin]" }
                     Assert-Check "SQL: rl_GymAppRuntime aplica DENY UPDATE/DELETE (229), exige MedioPago+OperadorId en nuevos pagos (547) y emite folio" $permCheckOk `
                         "Verificado con ${modoAuth}: 7/7 guardrails de permisos y CK_Pagos_Comprobante_Obligatorio cumplidos"
-                    Assert-Check "SQL: rl_GymAppRuntime puede anular referencias (lecturas UPDLOCK/HOLDLOCK + INSERT) y no puede modificarlas ni borrarlas (229)" ($anulPermOk -and $anulPersistida) `
-                        "Verificado con ${modoAuth}: anulación insertada=$anulPersistida, 3/3 esperado=$anulPermOk"
+                    Assert-Check "SQL: rl_GymAppRuntime puede emitir/anular referencias (UPDLOCK/HOLDLOCK + INSERT), no puede modificarlas ni borrarlas (229) y su INSERT directo que atribuye a B la referencia de A falla (547, #43 r1)" ($anulPermOk -and $anulPersistida -and $emitPersistida) `
+                        "Verificado con ${modoAuth}: emitida=$emitPersistida, anulada=$anulPersistida, 11/11 esperado (cruzada/no emitida/sin socio rechazadas con 547)=$anulPermOk"
                 } finally {
                     $adminConn.Close()
                     $adminConn.Dispose()
@@ -2080,7 +3137,7 @@ SELECT @Ok;
 
                 $effectiveRuntimeCs = if ($isIntegratedOnly) { $adminDbBuilder.ConnectionString } else { $runtimeDbBuilder.ConnectionString }
                 $effectiveRcsiRuntimeCs = if ($isIntegratedOnly) { $rcsiDbBuilder.ConnectionString } else { $rcsiRuntimeDbBuilder.ConnectionString }
-                $minSqlCases = 16
+                $minSqlCases = 19
                 if ($null -ne $compiledAssembly) {
                     $runnerType = $compiledAssembly.GetType("Gym_System.Tests.ComprobantesSuiteRunner")
                     $sqlResults = @($runnerType.GetMethod("EjecutarPruebasSqlEnVivo").Invoke($null, @(
@@ -2139,7 +3196,7 @@ SELECT @Ok;
 
 Write-Host "`n======================================================================" -ForegroundColor Cyan
 Write-Host " Comprobaciones ejecutadas: $($script:totalChecks) (Pasaron: $($script:passedChecks), Fallaron: $($script:failedChecks))" -ForegroundColor Cyan
-$minTotalChecks = if ($RequireSql) { 72 } else { 48 }
+$minTotalChecks = if ($RequireSql) { 80 } else { 52 }
 if ($script:totalChecks -lt $minTotalChecks) {
     Write-Host " Validación Issue #13: FALLO (se esperaban al menos $minTotalChecks comprobaciones, ejecutadas: $($script:totalChecks))" -ForegroundColor Red
     Write-Host "======================================================================" -ForegroundColor Cyan
